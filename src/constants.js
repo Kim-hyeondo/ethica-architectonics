@@ -1419,6 +1419,42 @@ export function ribCenter(u) {
   return new THREE.Vector3(r * Math.cos(RIB_PHI), H * u, r * Math.sin(RIB_PHI))
 }
 
+// ── ★★★242 바깥 리브(2026.09.25 현도 — 조형 · 권역: 신규 · 정본 = src/outerRibs.js) ──
+//  현도: "지금 리브와 똑같은 형태의 리브를, 지금 리브가 만드는 경계 너머에 엄청나게 많이" — 틈(원통부 50.6% 열림)을 리브로 채운다.
+//  형태 1차(★242 · 현도 확정 → ★242-b로 대체): 같은 축 · 동일 크기·모양(정본 곡선의 수평 평행 이동). 대체 사유(현도 09.25): 꺾임이 모두 같은 높이라
+//   회랑에서 먼 리브가 그냥 수직으로 올라가는 것처럼 보인다. 유지되는 것: 같은 축 · 굵기·관 해상도·거울 연장 · 같은 재질(RIB_MAT+ribTintOBC).
+//  ★242-b(09.25 현도 스케치 · 방식 (나) 확정): **고리 번호에 따라 낙차는 줄고, 꺾임은 넓어지고, 꺾이는 높이는 올라간다**
+//   (바깥으로 갈수록 곧게 선다 — 현도 확인). "동일 크기·모양"(1차 확정)을 대체 — 현도가 열어 둔 "어색하면 모양이 달라질 수 있다"의 실행.
+//   식 = outerRibs.js 머리 주석(식 모양은 Claude 선택 · 규율 12). 아래 모양 6노브 초기값 = **현도 그림 실측**(10곡선 트레이스 ·
+//   맨 아래 곡선을 기존 리브에 맞춘 축척: 세로 0.180/px · 가로 0.206/px) — 낙차 비 0.97·0.64·0.45·0.27·≈0.1 · 꺾임 폭 비 2.1·2.6·2.6·2.7·≈3 ·
+//   꺾이는 높이 +37·+46·+59·+80 · 고리 간 수평 간격 평균 19(23·15·18·20·17·11·21·27·19) · 바깥 고리 9.
+//  배치·모양 전부 개발 튜너 `O` 키(outerRibs.js OUTER_TUNE)로 화면에서 잡는다(★221-d 교훈).
+export const OUTER_ON = true                  // 스위치(폐기 = 한 줄 — false면 장면 무변)
+//  첫 고리 하한 = **모양마다 다르다** → outerRibs.protrudeMinD(돌출 부재 봉투 표 OUTER_PROTRUDE_ENV로 이분법).
+//   아래 값은 ★242 1차(평행 이동 = 기존 모양) 기준 실측 — check_outer가 봉투 표로 재현을 대조한다(장면 실측 ↔ 봉투 표 정합).
+//   실측(2026.09.25 _probe_outer · 장면 삼각형 201만 장 · 자오면 법선 거리): 결정 = TempleBeam ρ317.1 y212.9 φ−11.3.
+//   부재별 필요 Δ: TempleBeam 43.6 · Cella 35.5 · DrumSkirt 36.3(투명 재질 — 수직 원통부 해석) · RibAltar 31.8 · LampRoom 16.6.
+//   ⚠수평 Δ ≠ 곡선 간 거리: 무릎(기울기 최대 dr/dy = (R_BASE−R_TOP)/(2·H·WIDTH) = 3.125 · cos 0.305)에서 크게 준다.
+//    같은 모양·같은 방위 이웃 고리가 관끼리 닿기 시작하는 수평 간격 = **38.36**(실측 · check_outer가 이분법으로 유도).
+//   ⚠실측 스냅샷이다 — 정면 부채꼴(±13°)이나 등불 방 기하가 바뀌면 `node src/_probe_outer.mjs --env`로 봉투 표를 다시 뽑는다.
+export const OUTER_PROTRUDE_D = 43.55
+export const OUTER_D0    = 23                  // 첫 고리 수평 이동 — 그림 실측(+23) · 모양별 하한보다 작으면 하한으로 올린다
+export const OUTER_STEP  = 19                  // 고리 사이 수평 간격 — 그림 평균
+export const OUTER_RINGS = 9                   // 고리 수 — 그림(바깥 곡선 9)
+export const OUTER_PER   = 72                  // 고리당 리브 수 — Claude 임의(그림에 없음 · 기존 MERIDIANS와 같은 값)
+export const OUTER_MODE  = 'align'             // 'align' 같은 방위 · 'stagger' 홀수 고리 반 칸 · 'random' 방위 무작위(시드) — Claude 임의(그림에 없음)
+export const OUTER_SEED  = 1
+//  모양 6노브(초기값 = 그림 실측 맞춤)
+export const OUTER_DECAY  = 0.5                // 낙차 감쇠(고리당) — a_k = FLOOR + (1−FLOOR)·e^{−DECAY·(k−1)}
+export const OUTER_FLOOR  = 0.1                // 낙차 바닥값 — 끝까지 기운 채 남는 몫(그림 #5~#9 ≈ 0.1)
+export const OUTER_WMAX   = 3                  // 꺾임 폭 배율 상한
+export const OUTER_WRATE  = 0.8                // 꺾임 폭이 상한으로 가는 속도 — w_k = 1 + (WMAX−1)·(1 − e^{−WRATE·k})
+export const OUTER_UP0    = 37                 // 첫 고리 꺾이는 높이 이동(높이 단위)
+export const OUTER_UPSTEP = 14                 // 고리당 추가 이동 — ΔK_k = UP0 + UPSTEP·(k−1)
+//  튜너 상한(인스턴스 버퍼 = 고리마다 PER_MAX · 고리 메시 = RINGS_MAX)
+export const OUTER_RINGS_MAX = 40
+export const OUTER_PER_MAX   = 144
+
 // ── 나선 정의역(★1-③A 재정의): 문(RIB_Y) → 무릎길 진입 ──
 //  끝점 유도(수치의 정본): ★1-③E (가) — 나선이 무릎길로 '급반전 없이' 흐르려면 나선 나가는
 //  접선이 무릎길 방향(−x)과 정렬돼야 한다. 헬릭스 접선은 θ_end≡90°에서 −x가 되므로

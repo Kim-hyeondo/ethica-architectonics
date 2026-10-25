@@ -13,7 +13,7 @@ import { SCALE, RIB_XFER_ON, RIB_DEST_PHI, TERRACE_ON, SURVEY_START,
   LGT_DIR_POS, LGT_DIR2_POS, LGT_DIR3_POS, LGT_DIR23_SHADOW, RND_SHDW_MAP23, SHDW_CAST_SCOPE } from './constants'   // ★173 무채 재편 · ★173-c 그림자 리그 · ★175 dir 정본화
 import { FirstPersonControls } from './FirstPersonControls'
 import { WAYPOINTS, WP_GROUPS, SPAWN_ID, DEV_TELEPORT, wpIndexOf } from './waypoints'
-import { Ground, MirrorPads, DrumCup, DomeRibs, LampRibs, ExplorationRib, HallDoorRibs, RibStair, KneeWalk, RibJunction, Lookout, RevealPassage, CloisterLamps, Terrace, LampRoom, FriezeCrossing } from './Dome'
+import { Ground, MirrorPads, DrumCup, DomeRibs, LampRibs, OuterRibs, ExplorationRib, HallDoorRibs, RibStair, KneeWalk, RibJunction, Lookout, RevealPassage, CloisterLamps, Terrace, LampRoom, FriezeCrossing } from './Dome'
 import { ApexLens } from './Lens'
 import { DefAxiomRoom } from './Room'
 import { Corridor } from './Corridor'
@@ -156,6 +156,7 @@ export default function App() {
               <LampRibs />{/* ★224 등불 리브 9기(#3~#11) — 껍질 구멍 · DomeRibs에서 빠진 분 */}
               <ExplorationRib />
               <HallDoorRibs />
+              <OuterRibs />{/* ★242 바깥 리브 — 같은 축·동일 형태 평행 이동 고리들(배치 = 튜너 O · 현도 미정) */}
               <DefAxiomRoom stairKind={stair} />
               <Corridor />
               <RadialRooms />

@@ -60,6 +60,8 @@ import { buildKneeBody, buildKneePlinth } from './kneeBodyGeometry'
 import { buildTerrace, buildTerraceLink } from './terraceGeometry'   // ★85 부채꼴 · ★89 계단화 · ★90 리드 연결
 import { buildCupBowl, buildCupStraps, buildCupRing } from './drumCupGeometry'   // ★92 드럼 하판(반구 + 기둥) · ★93 고리판
 import { buildLampRoot, buildLampRib } from './lampRootGeometry'
+import { OUTER_ON, OUTER_RINGS_MAX, OUTER_PER_MAX } from './constants'   // ★242 바깥 리브
+import { OUTER_TUNE, OUTER_MODES, outerNorm, outerRibLayout, outerRibMatrix, outerClash, outerTuneLine, ringShape, shapeKey, outerRibCurve } from './outerRibs.js'   // ★242 모양·배치 정본
 import { ribClfGLSL } from './lightingModel.js'   // ★238   // ★224 리브 껍질 구멍(등불 = 도관)
 import { buildLampBeam, lampBeamMaterial } from './lampBeam'   // ★225 등불 빛기둥(원뿔대 · 첨탑 셰이더 사본)
 import { buildLampGlow, lampGlowMaterial } from './lampGlow.js'   // ★239-d 등불 방 기둥 빛 안개
@@ -292,6 +294,91 @@ export function LampRibs() {
       <meshStandardMaterial {...RIB_MAT} side={THREE.DoubleSide} onBeforeCompile={ribTintOBC} />
     </instancedMesh>
   )
+}
+
+// ── ★★★242 바깥 리브(2026.09.25 현도 — 조형 · 정본 = outerRibs.js) ──
+//  ★242-b(현도 스케치): 고리마다 모양이 다르다(고리 번호에 따라 낙차↓·꺾임 폭↑·꺾이는 높이↑) → 튜브는 **고리마다 하나**(같은 표본 격자·
+//   같은 분할수·같은 관 반경 = DomeRibs와 같은 인자) × 방위 인스턴스. 재질 = RIB_MAT + ribTintOBC(재질 동일 · 한 벌 공유).
+//  명령형 묶음: 튜너가 고리 수·모양을 바꿔도 React 재렌더 없이 기하만 교체(베이크 대상 아님 — 규율 47의 인스턴스 동일성 요구 밖).
+//  ⚠raycast 비움: 걸어서 닿지 않는 부재다 — 장면 전체를 레이캐스트하는 베이크(Corridor DSK 리본 · BVH 없음)에서 빠지면 기존 결과 비트 동일.
+//  ⚠frustumCulled 끔: 튜너가 인스턴스를 옮기면 경계구가 낡는다(어차피 사방을 두른다).
+const noRaycast = () => {}
+function makeOuterRig() {
+  const mat = new THREE.MeshStandardMaterial({ ...RIB_MAT, side: THREE.DoubleSide })
+  if (ribTintOBC) mat.onBeforeCompile = ribTintOBC
+  const group = new THREE.Group(); group.userData.outerRibs = true
+  const geos = new Map(), meshes = []
+  const geoFor = (s) => { const key = shapeKey(s); let g = geos.get(key)
+    if (!g) { g = new THREE.TubeGeometry(outerRibCurve(s), RIB_TUB_SEG, SHELL_RIB_R, RIB_RADIAL_SEG, false); geos.set(key, g) }
+    return g }
+  const apply = () => {
+    const L = outerRibLayout(OUTER_TUNE), n = outerNorm(OUTER_TUNE), m = new THREE.Matrix4(), used = new Set()
+    for (let k = 1; k <= n.RINGS; k++) {
+      const g = geoFor(ringShape(k, OUTER_TUNE)); used.add(g)
+      let mesh = meshes[k - 1]
+      if (!mesh) { mesh = new THREE.InstancedMesh(g, mat, OUTER_PER_MAX); mesh.frustumCulled = false; mesh.raycast = noRaycast
+        mesh.userData.outerRibs = true; mesh.userData.ring = k; meshes[k - 1] = mesh; group.add(mesh) }
+      else if (mesh.geometry !== g) mesh.geometry = g
+      mesh.count = 0; mesh.visible = true
+    }
+    for (let k = n.RINGS; k < meshes.length; k++) meshes[k].visible = false
+    for (const r of L) { const mesh = meshes[r.ring - 1]; mesh.setMatrixAt(mesh.count++, outerRibMatrix(r.d, r.phi, m)) }
+    for (let k = 1; k <= n.RINGS; k++) meshes[k - 1].instanceMatrix.needsUpdate = true
+    for (const [key, g] of geos) if (!used.has(g)) { g.dispose(); geos.delete(key) }   // 안 쓰는 모양 기하는 버린다(숨은 고리는 다시 켤 때 새로 받는다)
+    return { L, n }
+  }
+  const visible = () => meshes.filter((x) => x.visible)
+  const count = () => visible().reduce((a, x) => a + x.count, 0)
+  const tris = () => visible().reduce((a, x) => a + x.count * (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3, 0)
+  return { group, apply, count, tris }
+}
+export function OuterRibs() {
+  const rig = useMemo(() => (OUTER_ON ? makeOuterRig() : null), [])
+  useLayoutEffect(() => { if (rig) rig.apply() }, [rig])
+  //  개발 튜너(`O` 키 · 개발 서버 전용 — CloisterLight `K`와 같은 어법). 값은 [복사] → constants에 옮긴다.
+  useEffect(() => {
+    if (!rig || !(import.meta.env && import.meta.env.DEV) || typeof document === 'undefined') return
+    //  [키, 최소, 최대, 간격, 설명, 모양?] — 모양 노브는 기하를 다시 지으므로 손을 뗄 때 반영
+    const KN = [['D0', 0, 300, 0.5, '첫 고리 수평 이동(모양별 하한보다 작으면 하한으로 올라간다)'], ['STEP', 12, 200, 1, '고리 사이 수평 간격'],
+      ['RINGS', 0, OUTER_RINGS_MAX, 1, '고리 수'], ['PER', 12, OUTER_PER_MAX, 1, '고리당 리브 수'], ['SEED', 1, 999, 1, '무작위 시드(random일 때만)'],
+      ['DECAY', 0, 3, 0.05, '낙차 감쇠(고리당) — 클수록 바깥이 빨리 곧게 선다', 1], ['FLOOR', 0, 1, 0.01, '낙차 바닥값 — 끝까지 기운 채 남는 몫', 1],
+      ['WMAX', 1, 8, 0.1, '꺾임 폭 배율 상한', 1], ['WRATE', 0, 3, 0.05, '꺾임 폭이 상한으로 가는 속도', 1],
+      ['UP0', 0, 300, 1, '첫 고리 꺾이는 높이 이동', 1], ['UPSTEP', 0, 100, 1, '고리당 꺾이는 높이 추가 이동', 1]]
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;right:16px;top:16px;z-index:9;background:rgba(20,20,18,.86);color:#eee;font:12px/1.5 monospace;padding:10px 12px;border-radius:8px;display:none;min-width:360px'
+    box.innerHTML = '<b>바깥 리브 튜닝 (O 닫기)</b><br><small>배치 즉시 · 모양(아래 6개)·교차 검사는 손을 뗄 때</small><br>'
+    const stat = document.createElement('div'); stat.style.cssText = 'margin-top:6px;color:#cfc'
+    let fps = 0, clashTxt = '', d0Row = null
+    const show = () => { stat.innerHTML = `리브 ${rig.count()}기 · 삼각형 ${(rig.tris() / 1e6).toFixed(2)}M · ${fps.toFixed(0)} fps<br>${clashTxt}` }
+    const d0Note = (n) => { if (d0Row) d0Row.querySelector('.v').textContent = `${OUTER_TUNE.D0}` + (n.D0 > +OUTER_TUNE.D0 ? ` → ${n.D0.toFixed(1)}(하한)` : '') + ` · 하한 ${n.D0_MIN.toFixed(1)}` }
+    const relayout = () => { const { n } = rig.apply(); d0Note(n); show() }
+    const reclash = () => { const c = outerClash(outerRibLayout(OUTER_TUNE), OUTER_TUNE)
+      const a = c.pairs ? `<span style="color:#f99">관끼리 교차 ${c.pairs}쌍(기존 72기와 ${c.withBase})</span>` : '관끼리 교차 0'
+      const b = c.pierce ? `<span style="color:#f99">돌출 부재 관통 고리 ${c.pierce}개(최소 ${c.pierceMin.toFixed(1)})</span>` : '돌출 부재 관통 0'
+      clashTxt = `${a} · 최소 여유 ${Number.isFinite(c.minGap) ? c.minGap.toFixed(2) : '—'}<br>${b}`; show() }
+    for (const [k, lo, hi, st, tip, shape] of KN) { const row = document.createElement('div'); row.title = tip
+      if (shape && !box.querySelector('.shp')) { const h = document.createElement('div'); h.className = 'shp'; h.style.cssText = 'margin-top:6px;color:#aaa'; h.textContent = '— 모양(고리 번호에 따라) —'; box.appendChild(h) }
+      row.innerHTML = `<span style="display:inline-block;width:58px">${k}</span><input type="range" min="${lo}" max="${hi}" step="${st}" value="${OUTER_TUNE[k]}" style="width:170px;vertical-align:middle"> <span class="v">${OUTER_TUNE[k]}</span>`
+      box.appendChild(row); const inp = row.querySelector('input'); if (k === 'D0') d0Row = row
+      if (shape) { inp.oninput = () => { OUTER_TUNE[k] = +inp.value; row.querySelector('.v').textContent = inp.value }; inp.onchange = () => { relayout(); reclash() } }
+      else { inp.oninput = () => { OUTER_TUNE[k] = +inp.value; row.querySelector('.v').textContent = inp.value; relayout() }; inp.onchange = reclash } }
+    const mrow = document.createElement('div'); mrow.innerHTML = '<span style="display:inline-block;width:58px">MODE</span>' +
+      OUTER_MODES.map((m) => `<label style="margin-right:8px"><input type="radio" name="outerMode" value="${m}" ${OUTER_TUNE.MODE === m ? 'checked' : ''}> ${m}</label>`).join('')
+    box.insertBefore(mrow, box.querySelector('.shp'))
+    mrow.querySelectorAll('input').forEach((el) => { el.onchange = () => { OUTER_TUNE.MODE = el.value; relayout(); reclash() } })
+    box.appendChild(stat)
+    const btn = document.createElement('button'); btn.textContent = '복사(constants 값)'; btn.style.cssText = 'margin-top:6px;display:block'; box.appendChild(btn)
+    const out = document.createElement('pre'); out.style.cssText = 'margin:6px 0 0;white-space:pre-wrap;color:#9c9'; box.appendChild(out)
+    btn.onclick = () => { const l = outerTuneLine(OUTER_TUNE); out.textContent = l; console.info('[OUTER tune] ' + l); try { navigator.clipboard.writeText(l) } catch { /* 클립보드 거부 — 화면 값 사용 */ } }
+    document.body.appendChild(box); d0Note(outerNorm(OUTER_TUNE))
+    let raf = 0, frames = 0, t0 = performance.now()
+    const tick = () => { frames++; const t = performance.now(); if (t - t0 >= 1000) { fps = frames * 1000 / (t - t0); frames = 0; t0 = t; if (box.style.display !== 'none') show() } raf = requestAnimationFrame(tick) }
+    raf = requestAnimationFrame(tick)
+    const key = (ev) => { if (ev.code === 'KeyO' && !ev.repeat) { const open = box.style.display === 'none'; box.style.display = open ? 'block' : 'none'; if (open) reclash() } }
+    addEventListener('keydown', key)
+    return () => { removeEventListener('keydown', key); cancelAnimationFrame(raf); box.remove() }
+  }, [rig])
+  if (!rig) return null
+  return <primitive object={rig.group} />
 }
 
 // ── 탐험 리브(#0, φ=0): 형태·재질은 나머지와 완전 동일(LOCKED) — 유일한 차이 = CSG 개구 2곳 ──

@@ -42,7 +42,7 @@
 
 | 무엇 | 어디 | 규칙 |
 |---|---|---|
-| **코드** | GitHub `https://github.com/Hyeondo1209/ethica-architectonics` | 읽기 = `git clone --depth 5` **만**. raw.githubusercontent.com 금지(Fastly 옛 캐시 반환, 검증됨) |
+| **코드** | GitHub `https://github.com/kim-hyeondo/ethica-architectonics` | 읽기 = `git clone --depth 5` **만**. raw.githubusercontent.com 금지(Fastly 옛 캐시 반환, 검증됨) |
 | **설계 상태** | repo 루트 `DESIGN.md` | 단일 정본. 세션마다 **고쳐 쓴다**. §3(공간 모델)은 의도·불변식·핵심 노브만 — 수치 정본은 코드 주석. ★v6: **권역 장부가 DESIGN.md에 상주**(§8) |
 | **연대기** | 노션 'Ethica Architectonics 프로젝트 일지' DB | "언제 무엇을 했나"만 |
 
