@@ -22,6 +22,7 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox', '--disable-dev-shm-usage'] })
 const page = await browser.newPage({ viewport: { width: +(process.env.SHOT_W || 1280), height: +(process.env.SHOT_H || 720) }, deviceScaleFactor: 1 })
 page.on('console', (m) => { const t = m.text(); if (/ethica boot|tune\]|rror/.test(t)) log('[console]', t.slice(0, 300)) })
+page.setDefaultTimeout(+(process.env.SHOT_TIMEOUT || 600000))
 page.on('pageerror', (e) => log('[pageerror]', String(e).slice(0, 400)))
 await page.goto(URL0, { waitUntil: 'domcontentloaded', timeout: 120000 }); log('loaded')
 await page.waitForFunction(() => !!window.__ethicaPose && !!window.__ethicaBoot, null, { timeout: 600000, polling: 1000 }); log('boot ok')
@@ -29,23 +30,24 @@ const frames = (n) => page.evaluate((k) => new Promise((res) => { let i = 0; con
 { const s = Date.now(); while (Date.now() - s < +(process.env.SETTLE || 12000)) { await frames(2); await page.waitForTimeout(500) } } log('settled')   // 베이크 패스가 프레임에 걸쳐 돈다
 const pose = () => page.evaluate(() => window.__ethicaPose)
 const cx = +(process.env.SHOT_W || 1280) / 2, cy = +(process.env.SHOT_H || 720) / 2
+const FR_TELE = +(process.env.FR_TELE || 3), FR_SHOT = +(process.env.FR_SHOT || 2), FR_EVAL = +(process.env.FR_EVAL || 3), DRAG = +(process.env.DRAG_STEPS || 10)   // ★244: 시점이 많으면 2·1·2·2로 줄인다(한 프레임 ≈ 8 s)
 async function lookTo(yawDeg, pitchDeg) {     // FirstPersonControls의 드래그 식(yaw −= dx·0.0026)을 그대로 흉내 — 코드에 촬영용 뒷문을 내지 않는다
   for (let it = 0; it < 5; it++) { const p = await pose(); let dy = p.yaw - yawDeg * Math.PI / 180; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const dp = p.pitch - pitchDeg * Math.PI / 180
     if (Math.abs(dy) < 0.003 && Math.abs(dp) < 0.003) break
-    const dx = dy / 0.0026, dv = dp / 0.0026, N = 10; await page.mouse.move(cx, cy); await page.mouse.down()
-    for (let i = 1; i <= N; i++) await page.mouse.move(cx + dx * i / N, cy + dv * i / N); await page.mouse.up(); await frames(2) }
+    const dx = dy / 0.0026, dv = dp / 0.0026, N = DRAG; await page.mouse.move(cx, cy); await page.mouse.down()
+    for (let i = 1; i <= N; i++) await page.mouse.move(cx + dx * i / N, cy + dv * i / N); await page.mouse.up(); await frames(FR_SHOT) }
 }
 await page.keyboard.press('KeyV')             // 좌표 HUD 접기(화면 판정용)
-for (const st of STEPS) {
+for (const st of STEPS) { try {
   if (st.key) { await page.keyboard.press(st.key); await frames(2) }
-  if (st.eval) { log('eval', st.tag, '→', JSON.stringify(await page.evaluate(st.eval)).slice(0, 400)); await frames(3) }
+  if (st.eval) { log('eval', st.tag, '→', JSON.stringify(await page.evaluate(st.eval)).slice(0, 400)); await frames(FR_EVAL) }
   for (const [wp, yaw, pitch] of st.views || []) {
-    if (wp) { await page.evaluate((id) => window.dispatchEvent(new CustomEvent('ethica:teleport', { detail: id })), wp); await frames(3) }
+    if (wp) { await page.evaluate((id) => window.dispatchEvent(new CustomEvent('ethica:teleport', { detail: id })), wp); await frames(FR_TELE) }
     if (yaw != null) await lookTo(yaw, pitch)
-    await frames(2); const p = await pose()
+    await frames(FR_SHOT); const p = await pose()
     const name = `${OUT}/${st.tag}_${wp || 'here'}${yaw == null ? '' : '_' + yaw + '_' + pitch}.png`
-    await page.screenshot({ path: name })
+    await page.screenshot({ path: name, timeout: +(process.env.SHOT_TIMEOUT || 600000) })   // ⚠기본 30 s로는 리브 1,600기(12.8M 삼각형) 프레임을 못 기다린다(★244 실측)
     log('shot', name, `free:${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${(p.yaw * 180 / Math.PI).toFixed(1)},${(p.pitch * 180 / Math.PI).toFixed(1)}`)
   }
-}
+} catch (e) { log('[step failed]', st.tag, String(e).slice(0, 200)) } }   // 한 단계가 실패해도 나머지는 찍는다
 await browser.close(); log('done')

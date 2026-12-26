@@ -15,9 +15,10 @@ import {
   RAD_ANG0, RAD_R,
 } from './constants.js'
 import * as K from './constants.js'   // ★174-c 체제 인지 가드용(SPOT_I 규칙 분기)
+import { extSpiralSpec } from './extSpiralGeometry.js'   // ★247 나선의 눈높이 띠·접선 문 방위
 import {
-  buildP2Shear, buildP3Pulls,
-  buildP4A, buildP1Swells, p1HeightAt,
+  buildP2Shear, buildP2Backs, buildP3Pulls,
+  buildP4A, buildP4Frames, buildP1Swells, buildP1Folds, p1FoldAt, p1HeightAt,
 } from './radialEventsGeometry.js'
 import { wpById } from './waypoints.js'   // ★2026.07.13: 스폰 정본이 웨이포인트 표로 이동
 import {
@@ -33,7 +34,7 @@ import {
 import { pitSpec, pitProbe, buildPitWalls, buildPitRim, buildPitFloor, buildHoledSlab, polyRadiusAt,
   nicheSpec, buildNiches, buildNicheStairs, nicheFloorYAt,
   slotSpec, buildPitSlot, stairSolve, buildSlotStairs } from './defPitGeometry.js'   // ★101·★102·★103
-import { STEP_UP } from './waypoints.js'
+import { STEP_UP, STEP_DOWN } from './waypoints.js'
 import { DESC_RISE_MAX, wallR } from './constants.js'
 import {
   SPIRAL_BODY, SPIRAL_SUP, SPIRAL_MASS_T, SPIRAL_CHAMF, SPIRAL_TREAD_ON, SPIRAL_RISE_SEED, SPIRAL_SOFFIT,
@@ -102,7 +103,7 @@ console.log('── P1 아직 떨어지지 않은 것들(NE, ★㉞ A 확정·B 
   ok(V.every(vsB => { const low = vsB.filter(v => v[1] < P_FLOOR_TOP - 1e-4); return low.length > 0 && low.every(v => v[1] >= P_FLOOR_TOP - 0.03) }),
     'A: 전 융기 림이 원판 밑 0.02 매몰(이음새 0 — 미분리의 직독)')
   const hMain = bumps[0].H
-  ok(Math.abs(p1HeightAt(bumps[0].x, bumps[0].z) - hMain) < 1e-9, `A: 주 융기 정상 = H(${hMain})`)
+  ok(Math.abs(p1HeightAt(bumps[0].x, bumps[0].z, 'swells') - hMain) < 1e-9, `A: 주 융기 정상 = H(${hMain})`)
   //  부 융기 = 십자 통로 청정(주 융기는 +x 통로 위가 의도 — 비석까지 오르막)
   ok(bumps.slice(1).every(b => Math.abs(b.x) - b.R >= P4_PATH_HW && Math.abs(b.z) - b.R >= P4_PATH_HW),
     'A: 부 융기 십자 통로 청정(사분면 포켓)')
@@ -120,7 +121,69 @@ console.log('── P1 아직 떨어지지 않은 것들(NE, ★㉞ A 확정·B 
   ok(sMain <= 0.85, `A: 주 융기 최대 경사 ${sMain.toFixed(2)} ≤ 0.85 (가파른 오르막 허용 — 로컬 체감 판정)`)
 }
 
-console.log('── P2 어긋난 두 천장 — 전단(NW, ★재작업 ㉘) ──')
+console.log('── ★249 P1 후보 — 일어서는 바닥 · 접혀 솟은 판 넷(P1_MODE=' + K.P1_MODE + ') ──')
+{
+  const R = buildP1Folds(), PL = R.meta.plates, ax = R.meta.axis, V = R.geos.map(verts), deg = 180 / Math.PI, tg = Math.tan(K.P1F_SKIRT)
+  ok(R.geos.length === 4 && V.every(noNaN), `★249 판 4(★㉞의 '넷' 계승) · NaN 없음(정점 ${V.map(v => v.length).join('/')})`)
+  //  일어선 면 = 1p4의 판과 같은 면(폭 P4G_W × 길이 P4G_H) — 윗면 네 꼭짓점을 틀에서 다시 세워 잰다
+  const P3 = (q, a, b, h) => [q.c[0] + q.u[0] * a + q.w[0] * b, P_FLOOR_TOP + h, q.c[1] + q.u[1] * a + q.w[1] * b]
+  const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  const hasV = (vs, p) => vs.some(v => d3(v, p) < 2e-3)
+  let sameFace = true
+  PL.forEach((q, i) => { const AL = P3(q, 0, -q.W / 2, 0), AR = P3(q, 0, q.W / 2, 0), BL = P3(q, q.Lp, -q.W / 2, q.H), BR = P3(q, q.Lp, q.W / 2, q.H)
+    if (![AL, AR, BL, BR].every(p => hasV(V[i], p)) || Math.abs(d3(AL, AR) - K.P4G_W) > 1e-6 || Math.abs(d3(AL, BL) - K.P4G_H) > 1e-6 || Math.abs(d3(AR, BR) - K.P4G_H) > 1e-6) sameFace = false })
+  ok(sameFace, `일어선 면 넷 = 전부 ${K.P4G_W} × ${K.P4G_H} — 1p4의 판(P4G_W × P4G_H)과 같은 면(저 방에서는 떨어져 서고, 여기서는 아직 바닥이다)`)
+  //  기욺: 경첩이 문에서 먼 순서로 MAX/4씩 · 걸어 오를 수 있는 한도 안
+  ok(PL.every((q, i) => (i === 0 || q.s > PL[i - 1].s) && Math.abs(q.alpha - K.P1F_TILT_MAX * (i + 1) / 4) < 1e-12) && K.P1F_TILT_MAX <= 38 / deg,
+    `기욺 = 경첩이 문에서 먼 순(s ${PL.map(q => q.s).join(' < ')})으로 ${PL.map(q => (q.alpha * deg).toFixed(0)).join('° · ')}° 균등 · 최대 ≤ 38°(구 주 융기의 오르막 한도) — 높은 변 ${PL.map(q => q.H.toFixed(2)).join(' · ')}`)
+  //  접혔을 뿐 잘리지 않았다: 바닥 위의 면에 수직면·밑면이 없다(법선의 y ≥ cos SKIRT > 0) · 경첩은 바닥 높이
+  let minNy = 1, hingeOK = true
+  R.geos.forEach((g, i) => { const p = g.attributes.position.array, n = g.attributes.normal.array
+    for (let t = 0; t < p.length; t += 9) { const ys = [p[t + 1], p[t + 4], p[t + 7]]; if (Math.max(...ys) > P_FLOOR_TOP + 1e-3) minNy = Math.min(minNy, n[t + 1]) }   // 바닥 아래 밑동(안 보임)은 뺀다
+    const q = PL[i]; for (const b of [-q.W / 2, q.W / 2]) if (!hasV(V[i], P3(q, 0, b, 0))) hingeOK = false })
+  //   옆 접힌 면은 판을 따라 같이 오르므로 실제 기울기 = √(tan²α + tan²SKIRT) — 가장 일어선 판에서 가장 가파르다
+  const gMax = Math.hypot(Math.tan(K.P1F_TILT_MAX), tg), nyMin = 1 / Math.hypot(1, gMax)
+  ok(minNy >= nyMin - 1e-5 && Math.atan(gMax) * deg < 80 && hingeOK,
+    `접혔을 뿐 잘리지 않았다 — 바닥 위 모든 면이 위를 본다: 법선 y 최소 ${minNy.toFixed(3)} ≥ ${nyMin.toFixed(3)}(가장 가파른 접힌 면 ${(Math.atan(gMax) * deg).toFixed(1)}° < 80° · 수직 절단면·밑면 0) · 경첩 변은 바닥 높이에 그대로`)
+  //   연속 높이장: 0.05 격자의 이웃 차 / 거리 ≤ tan SKIRT(뜀 = 절단면이 있으면 이 비가 터진다) · 메시의 윗면이 식과 일치
+  let lip = 0
+  for (let x = -12.4; x <= 12.4; x += 0.05) for (let z = -12.4; z <= 12.4; z += 0.05) { const h = p1FoldAt(x, z); lip = Math.max(lip, Math.abs(p1FoldAt(x + 0.05, z) - h) / 0.05, Math.abs(p1FoldAt(x, z + 0.05) - h) / 0.05) }
+  let above = 0, onTop = 0
+  V.forEach((vs, i) => { for (const v of vs) if (v[1] >= P_FLOOR_TOP - 1e-6) above = Math.max(above, v[1] - P_FLOOR_TOP - p1FoldAt(v[0], v[2]))
+    const q = PL[i], c = P3(q, q.Lp * 0.6, 0, q.Lp * 0.6 * Math.tan(q.alpha)); onTop = Math.max(onTop, Math.abs(c[1] - P_FLOOR_TOP - p1FoldAt(c[0], c[2]))) })
+  ok(lip <= gMax * 1.0001 && above <= 2e-3 && onTop <= 1e-9,
+    `연속 높이장(자리마다 높이 하나) — 이웃 차/거리 최대 ${lip.toFixed(3)} ≤ 가장 가파른 면의 기울기 ${gMax.toFixed(3)}(뜀 없음) · 메시 정점이 높이장 위로 안 나온다(${above.toExponential(1)}) · 윗면 = 식(${onTop.toExponential(1)})`)
+  ok(Math.abs(p1HeightAt(1, 1, 'folds') - p1FoldAt(1, 1)) < 1e-12 && p1HeightAt(PL[0].c[0] + PL[0].u[0] * 3, PL[0].c[1] + PL[0].u[1] * 3, 'swells') >= 0,
+    '높이장 단일 소스 — p1HeightAt(·, \'folds\') = p1FoldAt(체제 인지: 기본은 지금 마운트되는 판)')
+  //  자리: 바닥 원 안 · 셸 무접촉 · 계단 · 방 지점
+  const feet = PL.flatMap((q) => [[0, -q.W / 2], [0, q.W / 2], [q.Lp + q.ext, q.W / 2 + q.k], [q.Lp + q.ext, -q.W / 2 - q.k]].map(([a, b]) => [q.c[0] + q.u[0] * a + q.w[0] * b, q.c[1] + q.u[1] * a + q.w[1] * b]))
+  const rMax = Math.max(...feet.map(p => Math.hypot(p[0], p[1])))
+  ok(P_FLOOR_R - rMax >= 0.5, `네 발자국 전부 바닥 원 안 — 가장자리까지 최소 ${(P_FLOOR_R - rMax).toFixed(2)} ≥ 0.5 (접힌 면이 바닥에 내려앉는다)`)
+  const shellClr = Math.min(...V.flat().filter(v => v[1] >= P_FLOOR_TOP).map(v => petalR(v[1]) - Math.hypot(v[0], v[2])))
+  ok(shellClr >= 0.5, `셸 내면까지의 여유 최소 ${shellClr.toFixed(2)} ≥ 0.5 (벽·창 리본에 닿는 곳이 없다)`)
+  const sOf = (p) => (p[0] - ax.o[0]) * ax.d[0] + (p[1] - ax.o[1]) * ax.d[1], tOf = (p) => (p[0] - ax.o[0]) * ax.e[0] + (p[1] - ax.o[1]) * ax.e[1]
+  const A = PL[0]
+  ok(Math.abs(tOf(A.c)) < 1e-9 && A.head === 0 && sOf(A.c) - ax.footS >= 1.5 && sOf(A.c) - ax.footS <= 4 && A.alpha <= 10 / deg,
+    `첫 판은 계단 끝 정면(축 위 · 끝에서 ${(sOf(A.c) - ax.footS).toFixed(1)})에서 축을 따라 ${(A.alpha * deg).toFixed(0)}°로 오른다 — 내려서서 곧장 걸어 오른다(★㉞ '주 융기 = 오르막' 계승)`)
+  let stairH = 0
+  for (let s = 0; s <= ax.footS + 0.8; s += 0.1) for (let t = -RAD_ST_W / 2; t <= RAD_ST_W / 2 + 1e-9; t += 0.1) stairH = Math.max(stairH, p1FoldAt(ax.o[0] + ax.d[0] * s + ax.e[0] * t, ax.o[1] + ax.d[1] * s + ax.e[1] * t))
+  ok(stairH === 0, `진입 계단 발자국(+ 끝에서 0.8)은 평바닥 그대로(높이장 최대 ${stairH})`)
+  ok(A.H <= STEP_DOWN, `첫 판의 높은 변 ${A.H.toFixed(2)} ≤ 내려설 수 있는 낙차 ${STEP_DOWN}(끝에서 걸어 내려선다)`)
+  const wp = [K.P_SPAWN_LX, 0]; let wpClr = Infinity
+  for (let a = 0; a < 360; a += 5) for (let r = 0; r <= 4; r += 0.1) if (p1FoldAt(wp[0] + r * Math.cos(a / deg), wp[1] + r * Math.sin(a / deg)) > 0) { wpClr = Math.min(wpClr, r); break }
+  ok(p1FoldAt(wp[0], wp[1]) === 0 && wpClr >= 2.0, `방 지점(로컬 ${wp[0]}, 0)은 평바닥 · 가장 가까운 접힌 면까지 ${wpClr.toFixed(1)} ≥ 2.0 (현행·후보를 같은 눈높이에서 견준다)`)
+  //  축의 끝: 가장 많이 일어선 판이 가로막는다(1p4의 끝 판과 같은 자리)
+  const D = PL[3]; let blockS = null
+  for (let s = ax.footS; s <= ax.footS + 24; s += 0.05) { const x = ax.o[0] + ax.d[0] * s, z = ax.o[1] + ax.d[1] * s; const dx = x - D.c[0], dz = z - D.c[1], a = dx * D.u[0] + dz * D.u[1], b = dx * D.w[0] + dz * D.w[1]
+    if (a >= 0 && a <= D.Lp && Math.abs(b) <= D.W / 2) { blockS = s - ax.footS; break } }
+  ok(blockS !== null && Math.abs(Math.abs(D.head) - 90) < 1e-9, `입구 축의 끝(계단 끝에서 ${blockS === null ? '—' : blockS.toFixed(1)})을 가장 많이 일어선 판이 가로질러 막는다(${(D.alpha * deg).toFixed(0)}° · 높은 변 ${D.H.toFixed(2)})`)
+  //  나선의 눈높이 띠(규율 61): 첫 시점은 전부 내려다본다
+  const S9 = extSpiralSpec(), topY = Math.max(...V.flat().map(v => v[1]))
+  ok(S9.y0 + 1.6 >= topY + 8 && topY - P_FLOOR_TOP <= K.RAD_PCY - P_FLOOR_TOP, `나선 첫 눈높이 ${(S9.y0 + 1.6).toFixed(1)}는 가장 높은 변(${topY.toFixed(2)} · 바닥 위 ${(topY - P_FLOOR_TOP).toFixed(2)})을 ${(S9.y0 + 1.6 - topY).toFixed(1)} 위에서 내려다본다 — 네 판의 윤곽이 평면으로 먼저 읽힌다`)
+  ok(['swells', 'folds'].includes(K.P1_MODE), `P1_MODE 유효 — '${K.P1_MODE}'`)
+}
+
+console.log('── P2 구판 — 어긋난 두 천장 · 전단(NW, ★재작업 ㉘ · ⏸보존계: ★247 채택 뒤에도 빌더는 살아 있다) ──')
 {
   const { geoA, geoB, geoFace, meta } = buildP2Shear()
   const vA = verts(geoA), vB = verts(geoB), vF = verts(geoFace)
@@ -164,6 +227,58 @@ console.log('── P2 어긋난 두 천장 — 전단(NW, ★재작업 ㉘) ─
     }
   })
   ok(monoZ, '횡단면 z 단조(접힘·자기교차 없음)')
+}
+
+console.log('── ★247 P2 — 등 돌린 두 처마(채택 · P2_MODE=' + K.P2_MODE + ') ──')
+{
+  const { geoA, geoB, meta } = buildP2Backs(), mA = meta.A, mB = meta.B
+  const vA = verts(geoA), vB = verts(geoB)
+  ok(noNaN(vA) && noNaN(vB), `★247 NaN 없음(A ${vA.length} · B ${vB.length})`)
+  //  닫힌 솔리드(위에서도 보인다 — 윗면까지 마감): 위치 병합 후 열린 모서리 0 · 부피 양수(바깥 법선)
+  const openEdges = (g) => { const p = g.attributes.position.array, ix = g.index.array, key = (i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]].map(v => v.toFixed(4)).join(','), E = new Map()
+    for (let t = 0; t < ix.length; t += 3) for (let e = 0; e < 3; e++) { const a = key(ix[t + e]), b = key(ix[t + (e + 1) % 3]); if (a === b) continue; const k = a < b ? a + '|' + b : b + '|' + a; E.set(k, (E.get(k) || 0) + 1) }
+    let o = 0; for (const v of E.values()) if (v !== 2) o++; return o }
+  ok(openEdges(geoA) === 0 && openEdges(geoB) === 0, '두 덩어리 = 닫힌 솔리드(모든 모서리를 삼각형 둘이 나눈다 — 윗면·밑면·마구리 전부 마감)')
+  const expA = (mA.x1 - mA.x0) * (K.P2B_A_T * (mA.yA - meta.y0) + (K.P2B_A_T + K.P2B_A_REACH) * K.P2B_A_SLAB)
+  ok(Math.abs(mA.volume - expA) < 1e-3 && mB.volume > 0, `부피: A ${mA.volume.toFixed(2)} = 해석값 ${expA.toFixed(2)} · B ${mB.volume.toFixed(2)} > 0 (법선이 바깥을 향한다)`)
+  //  공유하는 것 0 — 두 덩어리의 최소 거리(정점 전수) = 틈
+  let dmin = Infinity
+  for (const a of vA) for (const b of vB) { const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); if (d < dmin) dmin = d }
+  ok(dmin >= K.P2B_GAP - 0.05, `맞닿는 면·모서리·점 없음 — 두 덩어리 최소 거리 ${dmin.toFixed(2)} ≥ 틈 ${K.P2B_GAP}`)
+  const backGap = (mB.cz - mB.Rb) - mA.zb
+  ok(Math.abs(backGap - K.P2B_GAP) < 1e-9, `등과 등 사이 = ${backGap.toFixed(2)} (A의 등 평면 z ${mA.zb.toFixed(2)} ↔ B의 볼록한 등 최근점)`)
+  ok(K.P2B_GAP >= 1.8 && K.P2B_GAP < RAD_DOOR_HW * 2, `틈 ${K.P2B_GAP} — 걸어서 지나되(≥ 1.8) 문 폭 ${RAD_DOOR_HW * 2}보다 좁다`)
+  //  셸에 안 닿는다(전 둘레 여유) → 창 리본·문·치마와 무충돌
+  const clr = (vs) => Math.min(...vs.filter(v => v[1] >= P_FLOOR_TOP).map(v => petalR(v[1]) - Math.hypot(v[0], v[2])))
+  ok(clr(vA) >= 3 && clr(vB) >= 3, `셸 내면까지의 여유: A ${clr(vA).toFixed(2)} · B ${clr(vB).toFixed(2)} ≥ 3 (벽에 붙는 곳이 없다)`)
+  //  바닥: 벽 밑동을 돌아 지나는 폭
+  const base = (vs) => Math.max(...vs.filter(v => v[1] < P_FLOOR_TOP + 0.5).map(v => Math.hypot(v[0], v[2])))
+  ok(P_FLOOR_R - base(vA) >= 2.5 && P_FLOOR_R - base(vB) >= 2.5, `벽 끝 ↔ 바닥 가장자리: A ${(P_FLOOR_R - base(vA)).toFixed(2)} · B ${(P_FLOOR_R - base(vB)).toFixed(2)} ≥ 2.5 (끝을 돌아 지난다)`)
+  ok(Math.abs(meta.y0 - (P_FLOOR_TOP - K.P2B_EMBED)) < 1e-9 && K.P2B_EMBED > 0, `밑동이 바닥 아래 ${K.P2B_EMBED} 묻힌다(동일 평면 방지)`)
+  //  높이 — 다른 높이 · 사이에 공기 · 문 상단 위
+  ok(mA.yA >= P_DOOR_TOP + 0.4, `낮은 처마 밑면 ${mA.yA.toFixed(2)} ≥ 문 상단 ${P_DOOR_TOP.toFixed(2)} + 0.4`)
+  ok(mB.ySp - mA.yT >= 1.5 && mB.yB - mA.yA >= 4, `높은 처마가 낮은 판 위로 뜬다 — 뿌리 밑면 − 낮은 윗면 ${(mB.ySp - mA.yT).toFixed(2)} ≥ 1.5 · 밑면 차 ${(mB.yB - mA.yA).toFixed(2)} ≥ 4(몸이 겪는 차)`)
+  //  나선의 눈높이 띠 안에 든다 — 돌아 내려오며 윗면 → 사이 → 밑면 차례로 읽힌다
+  const S = extSpiralSpec(), eye = 1.6, e0 = S.y0 + eye, e1 = S.yEnd + eye
+  ok(e0 > mB.yTopRoot + 1 && e1 < mA.yA, `나선 눈높이 ${e0.toFixed(1)} → ${e1.toFixed(1)}: 처음에는 두 윗면(${mB.yTopRoot.toFixed(1)} · ${mA.yT.toFixed(1)})을 내려다보고 끝에는 두 밑면(${mA.yA.toFixed(1)} · ${mB.yB.toFixed(1)})을 올려다본다`)
+  //  곧음과 휨 · 평행 아님
+  ok(K.P2B_B_TILT >= 10 * Math.PI / 180 && Math.abs(K.P2B_B_SW0 - K.P2B_B_SW1) > 1e-3, `B의 대칭축이 A의 법선에서 ${(K.P2B_B_TILT * 180 / Math.PI).toFixed(0)}° 틀어짐(평행 아님) · 원호의 좌우 펼침이 다르다`)
+  ok(Math.abs(K.P2B_A_T - K.P2B_B_T) > 0.1 && Math.abs(K.P2B_B_ROOT - K.P2B_B_EDGE) > 0.1, '두께가 서로 다르다(벽 A ≠ B · 판 A 균일 ↔ B 끝으로 얇아짐)')
+  //  각자 제 문을 본다(전단선 방위로 돌린 뒤의 방 로컬 · three rotation-y 규약: x′ = x cosθ + z sinθ · z′ = −x sinθ + z cosθ)
+  const th = K.P2_SHEAR_AZ, rot = (x, z) => [x * Math.cos(th) + z * Math.sin(th), -x * Math.sin(th) + z * Math.cos(th)]
+  const az = (p) => Math.atan2(p[1], p[0]) * 180 / Math.PI, dAz = (a, b) => Math.abs(((a - b + 540) % 360) - 180)
+  const doorM = -S.doorAz * 180 / Math.PI, doorP = S.doorAz * 180 / Math.PI
+  const aFace = rot(0, -1), bCen = rot(mB.cx, mB.cz)           // A 처마가 내미는 방향 · B 원호의 중심(품의 초점)
+  ok(dAz(az(aFace), doorM) <= 30, `A의 처마는 −z 접선 문(지금의 입구 · 방위 ${doorM.toFixed(0)}°) 쪽으로 열린다 — 내미는 방향 ${az(aFace).toFixed(0)}°`)
+  ok(dAz(az(bCen), doorP) <= 15, `B의 품은 +z 접선 문(방위 ${doorP.toFixed(0)}°) 쪽으로 열린다 — 원호 중심 방위 ${az(bCen).toFixed(0)}°`)
+  //  진입 계단 무간섭 — 두 접선 문 계단의 발자국(문 축 방향 r ∈ [발치, 문틀] × 폭)과 벽 밑동의 수평 거리
+  const foot = S.FR_C - RAD_ST_LAND - RAD_ST_N * RAD_ST_T
+  const stairDist = (p, a) => { const c = Math.cos(a), s2 = Math.sin(a), u = p[0] * c + p[1] * s2, w = -p[0] * s2 + p[1] * c
+    return Math.hypot(Math.max(foot - u, 0, u - S.FR_C), Math.max(Math.abs(w) - RAD_ST_W / 2, 0)) }
+  let sd = Infinity
+  for (const v of vA.concat(vB)) if (v[1] < P_FLOOR_TOP + 0.5) { const p = rot(v[0], v[2]); sd = Math.min(sd, stairDist(p, -S.doorAz), stairDist(p, S.doorAz)) }
+  ok(sd >= 1.5, `벽 밑동 ↔ 진입 계단 발자국(두 접선 문) 최소 수평 거리 ${sd.toFixed(2)} ≥ 1.5`)
+  ok(K.P2_MODE === 'backs', `P2_MODE = '${K.P2_MODE}' — ★247 채택(현도 2026.12.26)이 기본이다('shear' = 구판 보존계)`)
 }
 
 console.log('── P3 천장 인발 4기(SW, ★재작업 ㉙) ──')
@@ -226,7 +341,7 @@ console.log('── P3 천장 인발 4기(SW, ★재작업 ㉙) ──')
   ok(meta.twistJumpMax <= 25, `띠 단면 회전 최대 ${meta.twistJumpMax.toFixed(1)}° ≤ 25° (프레임 뒤집힘 없음 — 비틀림이 의도대로만)`)
 }
 
-console.log('── P4 뚫린 것과 막힌 것(SE, ★㉜ A 확정·B 폐기 — 무어 군집 × P4_SCALE) ──')
+console.log('── P4 구판 — 무어 군집(SE, ★㉜ · ⏸보존계: ★248 채택 뒤에도 빌더는 살아 있다) ──')
 {
   const WALL_IN = 12.5 - 1.2                     // 가용 바닥 반경(벽 여유)
   const aabb = g => { g.computeBoundingBox(); return g.boundingBox }
@@ -271,6 +386,99 @@ console.log('── P4 뚫린 것과 막힌 것(SE, ★㉜ A 확정·B 폐기 �
   ok(gapA >= 2.6, `중심 간 최소 ${gapA.toFixed(1)} ≥ 2.6 (사이 보행)`)
   ok(A.meta.every(m => Math.hypot(m.x - P_ST_X, m.z) >= 3.0), '비석 여유 ≥ 3.0')
 
+}
+
+console.log('── ★248 P4 — 뚫린 틀 셋 · 막힌 판 넷(채택 · P4_MODE=' + K.P4_MODE + ') ──')
+{
+  const R = buildP4Frames(), M = R.meta, ax = R.axis, V = R.geos.map(verts)
+  const W = K.P4G_W, T = K.P4G_T, H = K.P4G_H, B = K.P4G_BORDER, EMB = K.P4G_EMBED, deg = 180 / Math.PI
+  ok(R.geos.length === 7 && V.every(noNaN), `★248 몸 7 · NaN 없음(정점 ${V.map(v => v.length).join('/')})`)
+  ok(M.filter(m => m.pierced).length === 3 && M.filter(m => !m.pierced).length === 4, '뚫린 틀 3 / 막힌 판 4 (★㉜ 관통 = 속성 — 이것 아니면 저것)')
+  //  한 윤곽: 몸마다 제 자리·방위·기욺을 되돌리면 같은 상자(폭 W · 높이 −EMBED~H · 두께 T) — 테이퍼·받침 없음
+  const sgnOf = (m) => (m.lean[0] * Math.cos(m.yaw) - m.lean[1] * Math.sin(m.yaw)) >= 0 ? 1 : -1
+  const toWorld = (m, a, h, b) => { const ph = -sgnOf(m) * m.tilt, x1 = a * Math.cos(ph) - h * Math.sin(ph), y1 = a * Math.sin(ph) + h * Math.cos(ph)
+    return [m.x + x1 * Math.cos(m.yaw) + b * Math.sin(m.yaw), P_FLOOR_TOP + y1, m.z - x1 * Math.sin(m.yaw) + b * Math.cos(m.yaw)] }
+  const toLocal = (m, v) => { const dx = v[0] - m.x, dz = v[2] - m.z, x1 = dx * Math.cos(m.yaw) - dz * Math.sin(m.yaw), b = dx * Math.sin(m.yaw) + dz * Math.cos(m.yaw), y1 = v[1] - P_FLOOR_TOP, ph = sgnOf(m) * m.tilt
+    return [x1 * Math.cos(ph) - y1 * Math.sin(ph), x1 * Math.sin(ph) + y1 * Math.cos(ph), b] }
+  let sameBox = true, boxErr = 0
+  M.forEach((m, i) => { const L = V[i].map(v => toLocal(m, v)), mn = [0, 1, 2].map(k => Math.min(...L.map(p => p[k]))), mx = [0, 1, 2].map(k => Math.max(...L.map(p => p[k])))
+    const err = Math.max(Math.abs(mn[0] + W / 2), Math.abs(mx[0] - W / 2), Math.abs(mn[1] + EMB), Math.abs(mx[1] - H), Math.abs(mn[2] + T / 2), Math.abs(mx[2] - T / 2)); boxErr = Math.max(boxErr, err); if (err > 2e-3) sameBox = false })
+  ok(sameBox, `일곱이 한 윤곽 — 자리·방위·기욺을 되돌리면 전부 같은 상자 ${W} × ${H}(+묻힘 ${EMB}) × ${T} (최대 오차 ${boxErr.toExponential(1)} · 테이퍼·받침 없음 = 선돌·비석과 다른 서명)`)
+  ok(Math.abs(W / T - 4) < 1e-9 && Math.abs(H / T - 9) < 1e-9 && Math.abs(B - T) < 1e-9, `비례 두께 : 폭 : 높이 = 1 : ${(W / T).toFixed(0)} : ${(H / T).toFixed(0)} · 틀의 테 ${B} = 두께(정사각 단면)`)
+  //  닫힌 솔리드 — 부피: 판 = 상자 · 틀 = 상자 − 속(CSG가 정확히 속만 덜어냈다)
+  const volOf = (g) => { const p = g.attributes.position.array, ix = g.index ? g.index.array : null, n3 = ix ? ix.length : p.length / 3; let v = 0
+    for (let t = 0; t < n3; t += 3) { const A = (ix ? ix[t] : t) * 3, Bq = (ix ? ix[t + 1] : t + 1) * 3, C = (ix ? ix[t + 2] : t + 2) * 3
+      v += (p[A] * (p[Bq + 1] * p[C + 2] - p[Bq + 2] * p[C + 1]) - p[A + 1] * (p[Bq] * p[C + 2] - p[Bq + 2] * p[C]) + p[A + 2] * (p[Bq] * p[C + 1] - p[Bq + 1] * p[C])) / 6 } return v }
+  const vols = R.geos.map(volOf)
+  ok(M.every((m, i) => Math.abs(vols[i] - (m.pierced ? R.solidVolume - R.holeVolume : R.solidVolume)) < 2e-2),
+    `부피: 판 ${R.solidVolume.toFixed(2)} · 틀 ${(R.solidVolume - R.holeVolume).toFixed(2)} = 판 − 속 ${R.holeVolume.toFixed(2)} (실측 ${vols.map(v => v.toFixed(2)).join('/')} · 법선 바깥)`)
+  //  기욺 = 변용: 문에서 먼 순서로 0 → MAX 균등 · 틀·판을 가리지 않는다(틀은 순위 1·3·5 — 이웃하지 않는다) · 제 면 안에서만
+  const tl = M.map(m => m.tilt)
+  ok(M.every((m, i) => i === 0 || m.s > M[i - 1].s) && tl.every((t, i) => Math.abs(t - P4_TILT_MAX * i / 6) < 1e-12),
+    `기욺 순위 = 문에서 먼 순(s ${M.map(m => m.s.toFixed(1)).join(' < ')}) · 0 → ${(P4_TILT_MAX * deg).toFixed(0)}° 균등(${tl.map(t => (t * deg).toFixed(1)).join(' · ')})`)
+  ok(M.map((m, i) => m.pierced ? i : -1).filter(i => i >= 0).join() === '1,3,5' && tl[0] === 0,
+    '틀 = 순위 1·3·5(판과 번갈아 — 기욺이 두 종류를 가리지 않고 지나간다) · 순위 0 판은 곧게 선다(나머지의 기욺을 재는 잣대)')
+  let inPlane = 0
+  M.forEach((m, i) => { for (const v of V[i]) { const dx = v[0] - m.x, dz = v[2] - m.z; inPlane = Math.max(inPlane, Math.abs(Math.abs(dx * Math.sin(m.yaw) + dz * Math.cos(m.yaw)) - T / 2)) } })
+  ok(inPlane < 2e-3, `기욺은 제 면 안에서만 — 기운 뒤에도 전 정점이 두께 평면 ±${T / 2} 위(오차 ${inPlane.toExponential(1)}) · 앞뒤로 넘어지지 않는다(구 B안 '넘어짐 연작'과 다르다)`)
+  //  입구 축: 틀 셋 + 끝 판이 축 위 · 면이 축을 정면으로 · 높이 ALIGN_H에서 중심선이 축을 지난다
+  const onAx = M.filter(m => m.onAxis), frames = M.filter(m => m.pierced), endSlab = onAx[onAx.length - 1]
+  const lat = (x, z) => (x - ax.o[0]) * ax.e[0] + (z - ax.o[1]) * ax.e[1]
+  const cLat = (m, h) => lat(m.x, m.z) + (m.lean[0] * ax.e[0] + m.lean[1] * ax.e[1]) * h * Math.tan(m.tilt)      // 높이 h에서 몸 중심선의 축 왼쪽 치우침
+  ok(onAx.length === 4 && onAx.slice(0, 3).every(m => m.pierced) && !endSlab.pierced && endSlab.rank === 6,
+    '입구 축 위 = 틀 · 틀 · 틀 · 판 — 축의 끝은 가장 많이 기운 판이 막는다(같은 윤곽인데 이것만 틀이 아니다)')
+  ok(onAx.every(m => Math.abs(m.yaw - ax.yawAxis) < 1e-12 && Math.abs(cLat(m, K.P4G_ALIGN_H)) < 1e-9),
+    `축 위 넷은 면이 축을 정면으로 보고, 높이 ${K.P4G_ALIGN_H}에서 중심선이 축과 만난다(치우침 ${onAx.map(m => cLat(m, K.P4G_ALIGN_H).toExponential(0)).join(' ')})`)
+  //   걸어서 곧게 지난다: 바닥·눈높이에서 축이 틀 속 안(수평 폭 = 속 / cos 기욺)
+  const walk = Math.min(...frames.flatMap(m => [0, 1.6].map(h => R.holeW / 2 / Math.cos(m.tilt) - Math.abs(cLat(m, h)))))
+  ok(walk >= 0.45, `축을 따라 곧게 걸어 틀 셋을 지난다 — 바닥·눈높이에서 축 ↔ 문설주 최소 ${walk.toFixed(2)} ≥ 0.45`)
+  ok(Math.abs(cLat(endSlab, 1.6)) < W / 2 - 0.5, `그 길의 끝(눈높이)은 판 한가운데 — 치우침 ${cLat(endSlab, 1.6).toFixed(2)} < ${(W / 2 - 0.5).toFixed(2)}`)
+  //   문턱에서 한 시선: 눈(문틀 안 1.0 · 문지방 + 1.6)에서 끝 판을 향한 시선이 틀 셋의 속을 전부 지난다
+  const S = extSpiralSpec(), eyeH = S.yEnd + 1.6 - P_FLOOR_TOP, eyeS = 1.0 - ax.footS
+  const inHole = (m, L, h) => { const dl = L - lat(m.x, m.z), sg = (m.lean[0] * ax.e[0] + m.lean[1] * ax.e[1]) >= 0 ? 1 : -1, c = Math.cos(m.tilt), sn = Math.sin(m.tilt)
+    const u = dl * c - sg * h * sn, v = sg * dl * sn + h * c; return Math.abs(u) < R.holeW / 2 && v > 0 && v < R.holeH }
+  let strip = 0
+  for (const ht of [2, 3, 4, 5, 6]) { let wv = 0
+    for (let L = -4; L <= 4; L += 0.02) { const f = (s) => (s - eyeS) / (endSlab.s - eyeS)
+      if (Math.abs(L - cLat(endSlab, ht)) < W / 2 && frames.every(m => inHole(m, L * f(m.s), eyeH + (ht - eyeH) * f(m.s)))) wv += 0.02 }
+    strip = Math.max(strip, wv) }
+  ok(strip >= 1.0, `문턱(눈높이 바닥 위 ${eyeH.toFixed(1)})에서 틀 셋을 꿰어 끝 판이 보인다 — 보이는 폭 최대 ${strip.toFixed(2)} ≥ 1.0 (한 시선에 '겹겹이 도는 틀'과 '틀이 아닌 것'이 같이 든다)`)
+  //  축 밖 판 셋: 순위 0·2·4 · 제 방위(축과도 서로도 나란하지 않다)
+  const fl = M.filter(m => !m.onAxis), dY = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d) }
+  ok(fl.length === 3 && fl.map(m => m.rank).join() === '0,2,4' && fl.every(m => dY(m.yaw, ax.yawAxis) >= 20 / deg) && dY(fl[0].yaw, fl[1].yaw) >= 10 / deg && dY(fl[0].yaw, fl[2].yaw) >= 10 / deg && dY(fl[1].yaw, fl[2].yaw) >= 10 / deg,
+    `축 밖 판 셋 = 순위 0·2·4 · 축에서 ${fl.map(m => (dY(m.yaw, ax.yawAxis) * deg).toFixed(0)).join('°·')}° 틀어져 서고 서로도 나란하지 않다(개별)`)
+  //  여유 — 겉면 표본(0.4 격자)으로 잰다
+  const samp = M.map((m) => { const P = [], st = 0.4
+    for (let h = -EMB; h <= H + 1e-9; h += st) { for (let a = -W / 2; a <= W / 2 + 1e-9; a += st) { if (m.pierced && Math.abs(a) < R.holeW / 2 - 1e-9 && h < R.holeH - 1e-9) continue; P.push(toWorld(m, a, h, -T / 2), toWorld(m, a, h, T / 2)) }
+      for (const a of [-W / 2, W / 2]) P.push(toWorld(m, a, h, 0)) }
+    for (let a = -W / 2; a <= W / 2 + 1e-9; a += st) for (const b of [-T / 2, 0, T / 2]) P.push(toWorld(m, a, H, b), toWorld(m, a, -EMB, b))
+    for (const a of [-W / 2, W / 2]) for (const b of [-T / 2, T / 2]) P.push(toWorld(m, a, H, b), toWorld(m, a, 0, b))
+    return P })
+  let dmin = Infinity
+  for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) for (const a of samp[i]) for (const b of samp[j]) { const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2; if (d < dmin) dmin = d }
+  dmin = Math.sqrt(dmin)
+  ok(dmin >= 2.6, `몸과 몸 사이 최소 ${dmin.toFixed(2)} ≥ 2.6 (어느 둘도 닿지 않는다 · 사이로 걷는다 — 표본 0.4 격자)`)
+  const shellClr = Math.min(...samp.flat().filter(p => p[1] >= P_FLOOR_TOP).map(p => petalR(p[1]) - Math.hypot(p[0], p[2])))
+  ok(shellClr >= 1.0, `셸 내면까지의 여유 최소 ${shellClr.toFixed(2)} ≥ 1.0 (기운 꼭대기 포함 — 벽·창 리본에 닿는 곳이 없다)`)
+  const baseR = Math.max(...samp.flat().filter(p => Math.abs(p[1] - P_FLOOR_TOP) < 0.25).map(p => Math.hypot(p[0], p[2])))
+  ok(P_FLOOR_R - baseR >= 1.0, `밑동 ↔ 바닥 가장자리 최소 ${(P_FLOOR_R - baseR).toFixed(2)} ≥ 1.0 (뒤로 돌아 지난다)`)
+  const topY = Math.max(...V.flat().map(v => v[1]))
+  ok(topY <= K.RAD_PCY, `가장 높은 꼭대기 ${topY.toFixed(2)} ≤ 셸 적도 ${K.RAD_PCY} (바닥 위 ${(topY - P_FLOOR_TOP).toFixed(2)} — 방 높이 27.4의 ${((topY - P_FLOOR_TOP) / 27.4 * 100).toFixed(0)}%)`)
+  //  묻힘: 기울어 들린 밑동 모서리도 바닥 아래 · 틀의 문지방(속의 밑변)도 바닥 아래(보이는 것은 지나가는 문)
+  const liftMax = Math.max(...M.map((m) => Math.max(...[-W / 2, W / 2].map(a => toWorld(m, a, -EMB, 0)[1])))) - P_FLOOR_TOP
+  const sillMax = Math.max(...frames.map((m) => Math.max(...[-R.holeW / 2, R.holeW / 2].map(a => toWorld(m, a, -K.P4G_SLOT_SINK, 0)[1])))) - P_FLOOR_TOP
+  ok(liftMax <= -0.15 && sillMax <= -0.03, `묻힘: 들린 밑동 모서리 최고 ${liftMax.toFixed(2)} ≤ −0.15 · 틀의 문지방 최고 ${sillMax.toFixed(2)} ≤ −0.03 (전부 바닥 아래 — 몸은 닫힌 고리, 보이는 것은 문)`)
+  //  진입 계단 · 방 웨이포인트 무간섭
+  const base = samp.flat().filter(p => Math.abs(p[1] - P_FLOOR_TOP) < 0.25)
+  const sd = Math.min(...base.map(p => { const u = (p[0] - ax.o[0]) * ax.d[0] + (p[2] - ax.o[1]) * ax.d[1], w = lat(p[0], p[2]); return Math.hypot(Math.max(u - ax.footS, 0) * (u > ax.footS ? 1 : 0), Math.max(Math.abs(w) - RAD_ST_W / 2, 0)) }))
+  ok(sd >= 1.5, `밑동 ↔ 진입 계단 발자국 최소 수평 거리 ${sd.toFixed(2)} ≥ 1.5`)
+  const wp = [-7.5, 0], wd = Math.min(...base.map(p => Math.hypot(p[0] - wp[0], p[2] - wp[1])))
+  ok(wd >= 2.5, `방 웨이포인트(로컬 −7.5, 0) ↔ 가장 가까운 밑동 ${wd.toFixed(2)} ≥ 2.5 (순간이동 자리가 몸에 묻히지 않는다)`)
+  //  나선의 눈높이 띠(규율 61 — 첫 시점): 처음엔 전부 내려다보고, 문턱의 눈은 틀 속 높이 안
+  const e0 = S.y0 + 1.6, e1 = S.yEnd + 1.6
+  ok(e0 >= topY + 4 && e1 - P_FLOOR_TOP < R.holeH && e1 - P_FLOOR_TOP > 2,
+    `나선 눈높이 ${e0.toFixed(1)} → ${e1.toFixed(1)}: 처음엔 꼭대기(${topY.toFixed(1)})를 ${(e0 - topY).toFixed(1)} 위에서 내려다보고, 문턱의 눈(바닥 위 ${(e1 - P_FLOOR_TOP).toFixed(1)})은 틀 속(머리 ${R.holeH}) 안에 있다`)
+  ok(K.P4_MODE === 'frames', `P4_MODE = '${K.P4_MODE}' — ★248 채택(현도 2026.12.26)이 기본이다('moore' = 구판 보존계)`)
 }
 
 console.log('── 진입 계단(★계란화 — 문 3곳 × 4방) ──')

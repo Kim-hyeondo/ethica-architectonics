@@ -7,7 +7,7 @@
 //    · ΔK_k = UP0 + UPSTEP·(k − 1)                   (꺾이는 높이 이동 — 그림 +37 · +46 · +59 · +80)
 //   규칙의 **식 모양은 Claude 선택**(규율 12 · 현도 그림의 경향을 세 노브 쌍으로 옮긴 것) · 초기값 = 그림 실측(constants 주석) · 값은 튜너 `O`로 현도가 잡는다.
 //   ⚠그림에 있었으나 규칙에 없는 것: 맨 바깥 곡선의 바깥 불룩(#9 · 4.5) — tanh 가족은 만들지 못한다(현도 확인 대기).
-//  배치: 고리 k의 수평 이동 d_k = D0 + (k−1)·STEP · 방위 align / stagger / random(시드). 기하 = 고리마다 튜브 하나(모양이 달라 공유 불가) × 방위 인스턴스.
+//  배치: 고리 k의 수평 이동 d_k = D0 + (k−1)·STEP · 방위 align / stagger / golden(★244 고리마다 황금비 칸 위상) / random(시드). 기하 = 고리마다 튜브 하나(모양이 달라 공유 불가) × 방위 인스턴스.
 import * as THREE from 'three'
 import {
   rOf, H, R_BASE, R_TOP, KNEE, WIDTH, MERIDIANS, SHELL_RIB_R, MIR_ON, MIR_DEPTH_F,
@@ -15,7 +15,11 @@ import {
   OUTER_DECAY, OUTER_FLOOR, OUTER_WMAX, OUTER_WRATE, OUTER_UP0, OUTER_UPSTEP,
 } from './constants.js'
 
-export const OUTER_MODES = ['align', 'stagger', 'random']
+//  ★244(2026.12.26 Claude 제안 — 후보 · 기본값 아님): 'golden' = 고리마다 방위를 황금비(0.618…)칸씩 민다 → **어느 두 고리도 같은 방위에 서지 않는다**.
+//   근거(측정 · 테라스 시점 수평 단면): align/stagger는 고리가 한 줄(또는 두 줄)로 겹쳐 서서 앞 고리가 뒤를 가린다 — 25고리를 세워도 1% 넘게 보이는 고리는 3~5개.
+//   golden + 성긴 고리(48기) + 넓은 간격(30)은 같은 리브 수(768기)로 7겹이 보이고 11번째 고리까지 닿는다. random과 달리 고리 안은 등간격이라 같은 고리끼리 안 뚫는다.
+export const OUTER_GOLDEN = (Math.sqrt(5) - 1) / 2
+export const OUTER_MODES = ['align', 'stagger', 'golden', 'random']
 export const OUTER_SHAPE_KEYS = ['DECAY', 'FLOOR', 'WMAX', 'WRATE', 'UP0', 'UPSTEP']
 export const OUTER_TUNE = { D0: OUTER_D0, STEP: OUTER_STEP, RINGS: OUTER_RINGS, PER: OUTER_PER, MODE: OUTER_MODE, SEED: OUTER_SEED,
   DECAY: OUTER_DECAY, FLOOR: OUTER_FLOOR, WMAX: OUTER_WMAX, WRATE: OUTER_WRATE, UP0: OUTER_UP0, UPSTEP: OUTER_UPSTEP }
@@ -97,7 +101,7 @@ export function outerRibLayout(t = OUTER_TUNE) {
     const d = n.D0 + (k - 1) * n.STEP
     for (let j = 0; j < P; j++) {
       const phi = n.MODE === 'random' ? rnd() * 2 * Math.PI
-        : (j + (n.MODE === 'stagger' && (k % 2) ? 0.5 : 0)) * 2 * Math.PI / P
+        : (j + (n.MODE === 'stagger' ? (k % 2 ? 0.5 : 0) : n.MODE === 'golden' ? (k * OUTER_GOLDEN) % 1 : 0)) * 2 * Math.PI / P
       out.push({ ring: k, d, phi })
     }
   }

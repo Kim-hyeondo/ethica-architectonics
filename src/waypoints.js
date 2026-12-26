@@ -243,9 +243,9 @@ export const WAYPOINTS = [
     x: -(ROOM_DISC_HOLE + ROOM_LAND_R) / 2, y: HUB_TOP, z: 0, yaw: FACE_PX, pitch: 0 },
 
   petal('p1', 0, 'NE 꽃잎 — 미분리 융기', '1p1'),
-  petal('p2', 1, 'NW 꽃잎 — 전단 천장', '1p2'),
+  petal('p2', 1, 'NW 꽃잎 — 등 돌린 두 처마', '1p2'),
   petal('p3', 2, 'SW 꽃잎 — 천장 인발 4기', '1p3'),
-  petal('p4', 3, 'SE 꽃잎 — 무어 군집', '1p4'),
+  petal('p4', 3, 'SE 꽃잎 — 뚫린 틀 · 막힌 판', '1p4'),
 
   { id: 'joint', group: '통로 (1p5)', label: '접합문 (고리 → 박스)', prop: '—',
     x: RAD_JX, y: JOINT_TOP, z: 0, yaw: FACE_PX, pitch: 0 },

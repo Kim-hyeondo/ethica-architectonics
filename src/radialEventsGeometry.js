@@ -10,11 +10,17 @@ import * as THREE from 'three'
 import {
   petalR, P_FLOOR_TOP, P_FLOOR_R, P_DOOR_TOP, LIFT_Y,
 
+  P1_MODE, P1F_TILT_MAX, P1F_SKIRT, P1F_EMBED,
   P2_SHEAR_Z, P2_EDGE_A, P2_EDGE_B,
+  P2B_GAP, P2B_EMBED, P2B_A_Z, P2B_A_T, P2B_A_X0, P2B_A_X1, P2B_A_UNDER, P2B_A_SLAB, P2B_A_REACH,
+  P2B_B_R, P2B_B_T, P2B_B_TILT, P2B_B_NEAR_X, P2B_B_SW0, P2B_B_SW1, P2B_B_UNDER, P2B_B_SPRING, P2B_B_ROOT, P2B_B_EDGE, P2B_B_REACH,
   P2_RIM_A, P2_RIM_B, P2_BULGE_A, P2_BULGE_B, P2_PEAK_A, P2_PEAK_B,
   P3_GRAZE_GAP, P3_TWIST, RAD_PRX, RAD_PRY, RAD_PCY,
   P4_TILT_MAX, P4_SCALE,
+  P4G_W, P4G_T, P4G_H, P4G_BORDER, P4G_EMBED, P4G_SLOT_SINK, P4G_S0, P4G_STEP, P4G_END_GAP, P4G_ALIGN_H,
+  RAD_R, RAD_ST_LAND, RAD_ST_N, RAD_ST_T, RSP_DIR,
 } from './constants.js'
+import { extSpiralSpec } from './extSpiralGeometry.js'   // ★248 입구(접선 문)의 자리·방향 — 같은 식의 사본을 만들지 않는다
 
 // ── P1(NE) 아직 떨어지지 않은 것들 — 미분리 융기 군집(★㉝ 양안 → ㉞ A 확정, B〔볼록 극화〕폐기: 현도 07-13) ──
 //  바닥이 4곳에서 부풀되 어느 것도 분리되지 않음(이음새 0·바닥 재질) = 변용은 실체에 기대어서만 있다.
@@ -33,11 +39,66 @@ const p1BumpAt = (b, x, z) => {
   const r = Math.hypot(x - b.x, z - b.z)
   return r >= b.R ? 0 : b.H * Math.cos(Math.PI * r / (2 * b.R)) ** 2
 }
-//  높이장(x, z) — 보행 스폰·비석 리프트의 단일 소스
-export function p1HeightAt(x, z) {
+//  높이장(x, z) — 보행 스폰·비석 리프트의 단일 소스. ★249: 체제 인지 — 기본은 지금 마운트되는 판(`P1_MODE`)의 높이를 돌려준다.
+export function p1HeightAt(x, z, mode = P1_MODE) {
+  if (mode === 'folds') return p1FoldAt(x, z)
   let h = p1BumpAt(P1A.main, x, z)
   for (const b of P1A.minors) h = Math.max(h, p1BumpAt(b, x, z))
   return h
+}
+
+// ── ★249 P1 후보 '일어서는 바닥 — 접혀 솟은 판 넷' ───────────────────────
+//  설계·근거 = constants.js ★249 블록. 판 하나 = **접힌 쐐기**: 경첩 변(높이 0)을 축으로 α만큼 일어선 직사각 윗면(1p4의 판과 같은 면) +
+//   그 세 변에서 기울기 SKIRT로 바닥까지 내려가는 접힌 면 셋(옆 삼각형 둘 · 끝 사다리꼴 하나). 수직면·밑면 없음 → 높이장 h = max(0, min(윗면, 옆, 옆, 끝)).
+//  자리는 1p4와 같은 **입구 축**에서 잰다: (s, t) = 경첩 변 중점 · head = 일어서는 방향(축 방향 0° · 왼쪽 +). 표 = Claude 시험값.
+const P1F_PLATES = [                               // 순서 = 경첩이 문에서 가까운 순(= 기욺 순위)
+  { s: 2.6,  t: 0.0,  head: 0 },                   //  A — 계단 끝 바로 앞 · 축을 따라 안쪽으로 오른다(곧장 걸어 오르는 첫 판)
+  { s: 3.2,  t: -4.5, head: 0 },                   //  B — A의 오른쪽에 맞붙어 나란히, 더 가파르게 오른다
+  { s: 12.8, t: 4.3,  head: 180 },                 //  C — A의 왼쪽에 맞붙어 **거꾸로**(문 쪽으로) 일어선다 — 끝면을 문턱에 보인다(가위처럼 엇갈린 두 판)
+  { s: 16.2, t: -5.6, head: 90 },                  //  D — 안쪽 · 축을 가로질러 왼쪽으로 일어선다(축의 끝을 막는다)
+]
+let _p1F = null
+/** ★249 판 넷의 틀(꽃잎 로컬): 경첩 중점 c · 일어서는 단위 방향 u · 폭 방향 w · 치수. */
+export function p1FoldSpec() {
+  if (_p1F) return _p1F
+  const ax = petalEntryAxis(), W = P4G_W, L = P4G_H, tg = Math.tan(P1F_SKIRT)
+  const plates = P1F_PLATES.map((p, i) => {
+    const alpha = P1F_TILT_MAX * (i + 1) / P1F_PLATES.length, hd = p.head * Math.PI / 180, sA = ax.footS + p.s
+    const c = [ax.o[0] + ax.d[0] * sA + ax.e[0] * p.t, ax.o[1] + ax.d[1] * sA + ax.e[1] * p.t]
+    const u = [ax.d[0] * Math.cos(hd) + ax.e[0] * Math.sin(hd), ax.d[1] * Math.cos(hd) + ax.e[1] * Math.sin(hd)], w = [-u[1], u[0]]
+    const Lp = L * Math.cos(alpha), H = L * Math.sin(alpha), ext = H / tg, k = ext * (1 + Math.tan(alpha) / tg)
+    return { ...p, rank: i, alpha, c, u, w, W, L, Lp, H, ext, k }
+  })
+  return (_p1F = { plates, axis: ax, tanSkirt: tg })
+}
+const p1WedgeAt = (q, tg, x, z) => { const dx = x - q.c[0], dz = z - q.c[1], a = dx * q.u[0] + dz * q.u[1], b = dx * q.w[0] + dz * q.w[1], top = a * Math.tan(q.alpha)
+  return Math.max(0, Math.min(top, top - (Math.abs(b) - q.W / 2) * tg, q.H - (a - q.Lp) * tg)) }
+/** ★249 접힌 바닥의 높이(바닥 원판 윗면 위 · 연속 · ≥ 0). */
+export function p1FoldAt(x, z) { const S = p1FoldSpec(); let h = 0; for (const q of S.plates) h = Math.max(h, p1WedgeAt(q, S.tanSkirt, x, z)); return h }
+/** ★249 — { geos[4], meta }. 판마다 닫힌 볼록 덩어리(윗면 · 접힌 면 셋 + 바닥 아래 밑동) · 면마다 법선이 선다(평면이라). */
+export function buildP1Folds() {
+  const S = p1FoldSpec(), geos = []
+  for (const q of S.plates) {
+    const P = (a, b, h) => [q.c[0] + q.u[0] * a + q.w[0] * b, P_FLOOR_TOP + h, q.c[1] + q.u[1] * a + q.w[1] * b]
+    const hw = q.W / 2, aF = q.Lp + q.ext, bF = hw + q.k
+    const AL = P(0, -hw, 0), AR = P(0, hw, 0), BL = P(q.Lp, -hw, q.H), BR = P(q.Lp, hw, q.H), FL = P(aF, -bF, 0), FR = P(aF, bF, 0)
+    const dn = (v) => [v[0], P_FLOOR_TOP - P1F_EMBED, v[2]], aL = dn(AL), aR = dn(AR), fL = dn(FL), fR = dn(FR)
+    const faces = [[AL, AR, BR, BL], [AR, FR, BR], [AL, BL, FL], [BL, BR, FR, FL],                      //  윗면 · 옆 둘 · 끝
+      [AL, aL, aR, AR], [AR, aR, fR, FR], [FR, fR, fL, FL], [FL, fL, aL, AL], [aL, fL, fR, aR]]          //  바닥 아래 밑동(안 보인다)
+    const cen = [0, 1, 2].map((i) => (AL[i] + AR[i] + BL[i] + BR[i] + FL[i] + FR[i] + aL[i] + aR[i] + fL[i] + fR[i]) / 10)
+    const pos = [], nrm = []
+    for (const f of faces) {
+      const e1 = [f[1][0] - f[0][0], f[1][1] - f[0][1], f[1][2] - f[0][2]], e2 = [f[2][0] - f[0][0], f[2][1] - f[0][1], f[2][2] - f[0][2]]
+      let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const nl = Math.hypot(...n); n = n.map((v) => v / nl)
+      const out = (f[0][0] - cen[0]) * n[0] + (f[0][1] - cen[1]) * n[1] + (f[0][2] - cen[2]) * n[2] >= 0      //  볼록 덩어리 — 바깥 = 중심에서 멀어지는 쪽(감김을 재서 정한다)
+      if (!out) n = n.map((v) => -v)
+      for (let i = 1; i < f.length - 1; i++) { const tri = out ? [f[0], f[i], f[i + 1]] : [f[0], f[i + 1], f[i]]; for (const v of tri) { pos.push(...v); nrm.push(...n) } }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+    geos.push(g)
+  }
+  return { geos, meta: S }
 }
 export function buildP1Swells() {
   const NR = 20, NS = 56
@@ -134,6 +195,75 @@ export function buildP2Shear() {
   geoFace.computeVertexNormals()
   return { geoA: A.geo, geoB: B.geo, geoFace,
     meta: { NT, NX, NYF, SZ, colsA: A.cols, colsB: B.cols, XRA: A.XR, XRB: B.XR } }
+}
+
+// ── ★247 P2 후보 '등 돌린 두 처마' ─────────────────────────────────
+//  설계·근거 = constants.js ★247 블록. 두 덩어리 = 단면 다각형을 쓸어 만든 **닫힌 솔리드**(위에서도 보이므로 윗면까지 마감).
+//   A = Γ 단면(평벽 + 평판)을 로컬 x로 곧게 쓸기 · B = 굽은 Γ 단면(원호 벽 + 밑면이 굽은 처마)을 연직 축 둘레로 돌려 쓸기.
+//  단면은 (u, v) = (가로, 높이) 평면의 닫힌 다각형 · sharp[i] = 그 꼭짓점에서 면이 꺾인다(정점을 둘로 나눠 법선을 가른다 — 나머지는 매끈).
+function sweepSolid(prof, sharp, frames) {
+  //  단면을 반시계로 맞춘다(부호 넓이) — 아래의 '변의 오른쪽 = 바깥' 판정이 여기에 기댄다
+  let area = 0
+  for (let i = 0; i < prof.length; i++) { const [a, b] = prof[i], [c, d] = prof[(i + 1) % prof.length]; area += a * d - c * b }
+  if (area < 0) { prof = [...prof].reverse(); sharp = [...sharp].reverse() }
+  const n = prof.length, ring = []          // ring = 한 틀의 정점 목록: [단면 꼭짓점 번호] (꺾이는 꼭짓점은 두 번)
+  for (let i = 0; i < n; i++) { ring.push(i); if (sharp[i]) ring.push(i) }
+  const first = [], last = []               // 변 i(꼭짓점 i → i+1)의 시작·끝 정점이 ring의 몇 번째인가
+  { let c = 0; for (let i = 0; i < n; i++) { last[(i + n - 1) % n] = c; if (sharp[i]) c++; first[i] = c; c++ } }
+  const pos = [], idx = [], M = ring.length, F = frames.length
+  for (let f = 0; f < F; f++) for (const i of ring) pos.push(...frames[f](prof[i][0], prof[i][1]))
+  const P = (k) => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]
+  const triN = (a, b, c) => { const A = P(a), B = P(b), C = P(c), e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]]
+    return [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]] }
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  //  옆면: 감김을 **재서** 정한다(★137-h 교훈 — 틀의 손잡이 방향에 기대지 않는다). 변 0의 바깥(단면에서 변의 오른쪽)을 틀로 옮겨 삼각형 법선과 견준다.
+  const sideFlip = (() => { const [u0, v0] = prof[0], [u1, v1] = prof[1], L = Math.hypot(u1 - u0, v1 - v0) || 1, nu = (v1 - v0) / L, nv = -(u1 - u0) / L
+    const um = (u0 + u1) / 2, vm = (v0 + v1) / 2, p0 = frames[0](um, vm), p1 = frames[0](um + nu * 1e-3, vm + nv * 1e-3)
+    return dot(triN(first[0], last[0], M + last[0]), [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]) < 0 })()
+  for (let f = 0; f < F - 1; f++) for (let i = 0; i < n; i++) {
+    const a = f * M + first[i], b = f * M + last[i], c = (f + 1) * M + first[i], d = (f + 1) * M + last[i]
+    sideFlip ? idx.push(a, d, b, a, c, d) : idx.push(a, b, d, a, d, c)
+  }
+  //  마구리 두 장(자기 정점 — 옆면과 법선을 안 나눈다) · 바깥 = 몸에서 멀어지는 쪽(이웃 틀의 반대)
+  const tris = THREE.ShapeUtils.triangulateShape(prof.map(([u, v]) => new THREE.Vector2(u, v)), [])
+  for (const [f, g] of [[0, 1], [F - 1, F - 2]]) {
+    const base = pos.length / 3
+    for (const [u, v] of prof) pos.push(...frames[f](u, v))
+    const pa = frames[f](prof[0][0], prof[0][1]), pb = frames[g](prof[0][0], prof[0][1]), out = [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]]
+    const flip = dot(triN(base + tris[0][0], base + tris[0][1], base + tris[0][2]), out) < 0
+    for (const [a, b, c] of tris) flip ? idx.push(base + a, base + c, base + b) : idx.push(base + a, base + b, base + c)
+  }
+  let vol = 0                               // 부호 부피(닫힌 솔리드 · 바깥 법선이면 양수) — 검사가 해석값과 견준다
+  for (let t = 0; t < idx.length; t += 3) { const A = P(idx[t]), B = P(idx[t + 1]), C = P(idx[t + 2])
+    vol += (A[0] * (B[1] * C[2] - B[2] * C[1]) - A[1] * (B[0] * C[2] - B[2] * C[0]) + A[2] * (B[0] * C[1] - B[1] * C[0])) / 6 }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals()
+  return { geo, volume: vol }
+}
+/** ★247 — { geoA, geoB, meta }. 좌표 = 전단선 방위(`P2_SHEAR_AZ`)로 돌린 방 로컬(Radial 꽃잎 틀 안). meta = 검사가 무는 치수(같은 식의 사본을 만들지 않는다). */
+export function buildP2Backs() {
+  const y0 = P_FLOOR_TOP - P2B_EMBED
+  //  A: 단면 (u = z, v = y) — 등(+z 쪽 면)은 바닥에서 판 윗면까지 한 평면
+  const zb = P2B_A_Z + P2B_A_T / 2, zw = P2B_A_Z - P2B_A_T / 2, ze = zw - P2B_A_REACH, yA = P2B_A_UNDER, yT = yA + P2B_A_SLAB
+  const profA = [[zb, y0], [zb, yT], [ze, yT], [ze, yA], [zw, yA], [zw, y0]]
+  const A = sweepSolid(profA, profA.map(() => true), [P2B_A_X0, P2B_A_X1].map((x) => (u, v) => [x, v, u]))
+  //  B: 원호의 대칭축 방향 ax(등 → 품 · A의 법선 +z에서 TILT만큼 틀어짐) · 등(볼록면)의 A 쪽 최근점과 A의 등 사이 = GAP
+  const ax = [Math.sin(P2B_B_TILT), Math.cos(P2B_B_TILT)], Rb = P2B_B_R + P2B_B_T / 2, Ri = P2B_B_R - P2B_B_T / 2, Re = Ri - P2B_B_REACH
+  //   등이 평면 z = zb에 가장 가까운 점은 중심의 −z 방향 → 중심 z = zb + GAP + Rb. 중심 x는 "대칭축이 지나는 등 위의 점"이 NEAR_X에 오게 잡는다.
+  const cz = zb + P2B_GAP + Rb, cx = P2B_B_NEAR_X + Rb * ax[0]
+  const th0 = Math.atan2(-ax[1], -ax[0]), thA = th0 - P2B_B_SW0, thB = th0 + P2B_B_SW1     // 중심에서 본 방위(대칭축의 반대 = 등 쪽)
+  const yB = P2B_B_UNDER, ySp = yB - P2B_B_SPRING, yTopRoot = yB + P2B_B_ROOT, yTopEdge = yB + P2B_B_EDGE
+  //   단면 (u = 중심에서의 반경, v = y): 등(바깥 Rb) 아래 → 위 → 윗면(끝으로 갈수록 내려온다) → 끝 마구리 → 굽은 밑면(사분 타원 — 벽에서 수직으로 떠나 끝에서 수평) → 벽 안면 아래로
+  const NS = 20, profB = [[Rb, y0], [Rb, yTopRoot], [Re, yTopEdge], [Re, yB]], sharpB = [true, true, true, true]
+  for (let i = 1; i <= NS; i++) { const t = (i / NS) * Math.PI / 2      // 끝(Re, yB) → 벽(Ri, ySp)
+    profB.push([Re + (Ri - Re) * Math.sin(t), ySp + (yB - ySp) * Math.cos(t)]); sharpB.push(i === NS) }
+  profB.push([Ri, y0]); sharpB.push(true)
+  const NA = Math.max(24, Math.ceil((thB - thA) / (Math.PI / 180) / 1.5)), framesB = []
+  for (let i = 0; i <= NA; i++) { const th = thA + (thB - thA) * i / NA, c = Math.cos(th), sn = Math.sin(th); framesB.push((u, v) => [cx + u * c, v, cz + u * sn]) }
+  const B = sweepSolid(profB, sharpB, framesB)
+  return { geoA: A.geo, geoB: B.geo,
+    meta: { y0, A: { zb, zw, ze, yA, yT, x0: P2B_A_X0, x1: P2B_A_X1, volume: A.volume },
+      B: { cx, cz, Rb, Ri, Re, thA, thB, th0, yB, ySp, yTopRoot, yTopEdge, ax, volume: B.volume } } }
 }
 
 // ── P3(SW) 천장 인발 4기 ──────────────────────────────────────────
@@ -429,3 +559,55 @@ export function buildP4A() {
   return { geos, meta, spec: P4A }
 }
 
+// ── ★248 P4 후보 '뚫린 틀 셋 · 막힌 판 넷' ─────────────────────────────
+//  설계·근거 = constants.js ★248 블록. 일곱이 **한 윤곽**(선 판 1 : 4 : 9)이고, 셋만 속을 비워 틀로 만든다(CSG — 닫힌 솔리드).
+//  자리는 **하나뿐인 문에서 뻗는 입구 축**에서 잰다: s = 계단 끝에서 축을 따라 들어간 거리 · t = 축의 왼쪽(+) / 오른쪽(−).
+//   축 위 넷(틀·틀·틀·판)은 치수에서 유도하고, 축 밖 판 셋의 자리·방위만 아래 표가 정본이다(Claude 시험값).
+const P4G_FLANK = [                                // 축 밖의 판 셋 — s가 축 위 몸들 사이에 끼어 순위 0·2·4가 된다 · yaw = 면이 축을 정면으로 볼 때 0(도)
+  { s: 3.4,  t: -7.0, yaw: 34 },                   //  첫 틀 오른쪽 옆 · 곧게 선 것(기욺 0 — 나머지의 기욺을 재는 잣대)
+  { s: 7.0,  t: 7.0,  yaw: -40 },                  //  왼쪽
+  { s: 13.0, t: -8.6, yaw: -64 },                   //  오른쪽 안쪽 깊이(허브 쪽 벽 앞 — 방 한가운데 웨이포인트의 시야를 막지 않는 자리)
+]
+/** ★248 입구 축(꽃잎 로컬 — 네 방 등형이라 1p1의 ★249도 같이 쓴다): o = 접선 문틀 중심 · d = 방 안쪽 단위 방향 · e = 축의 왼쪽(방사 바깥 쪽) · footS = 문틀에서 계단 끝까지. */
+export function petalEntryAxis() {
+  const S = extSpiralSpec(), sz = RSP_DIR > 0 ? -1 : 1                       // 나선이 닿는 문: CCW면 −z · CW면 +z (Radial.jsx buildStairs와 같은 배치)
+  const fx = RAD_R * (Math.cos(S.dc) - 1), fz = RAD_R * Math.sin(S.dc)
+  const d = [Math.sin(S.dc), -sz * Math.cos(S.dc)], e = [-sz * d[1], sz * d[0]]   // e = 걸어 들어갈 때 왼쪽(−z 문이면 (cos dc, −sin dc) ≈ +x)
+  return { o: [fx, sz * fz], d, e, footS: RAD_ST_LAND + RAD_ST_N * RAD_ST_T, yawAxis: Math.atan2(d[0], d[1]) }
+}
+/** ★248 — { geos[7], meta[7], axis }. 순서 = 문에서 가까운 순(= 기욺 순위). 몸 로컬: x 폭 · z 두께(지나는 방향) · y 0 = 바닥. meta = 검사가 무는 치수. */
+export function buildP4Frames() {
+  const ax = petalEntryAxis(), ev = new Evaluator(); ev.attributes = ['position', 'normal']
+  const sEnd = P4G_S0 + 2 * P4G_STEP + P4G_END_GAP
+  const items = [
+    ...[0, 1, 2].map((i) => ({ s: P4G_S0 + i * P4G_STEP, t: 0, yaw: 0, pierced: true, onAxis: true })),
+    { s: sEnd, t: 0, yaw: 0, pierced: false, onAxis: true },                    //  축의 끝을 막는 판
+    ...P4G_FLANK.map((f) => ({ ...f, pierced: false, onAxis: false })),
+  ].sort((a, b) => a.s - b.s)
+  const hAll = P4G_H + P4G_EMBED, holeW = P4G_W - 2 * P4G_BORDER, holeH = P4G_H - P4G_BORDER + P4G_SLOT_SINK
+  const slab = () => { const g = new THREE.BoxGeometry(P4G_W, hAll, P4G_T); g.translate(0, P4G_H - hAll / 2, 0); return g }
+  const geos = [], meta = []
+  items.forEach((it, rank) => {
+    const tilt = P4_TILT_MAX * rank / (items.length - 1)
+    let g = slab()
+    if (it.pierced) {
+      const hole = new THREE.BoxGeometry(holeW, holeH, P4G_T * 3)
+      hole.translate(0, P4G_H - P4G_BORDER - holeH / 2, 0)
+      const a = new Brush(g); a.updateMatrixWorld(); const b = new Brush(hole); b.updateMatrixWorld()
+      g = ev.evaluate(a, b, SUBTRACTION).geometry
+    }
+    const yaw = ax.yawAxis + it.yaw * Math.PI / 180                            //  몸의 로컬 +z(두께)가 향하는 방위 · 로컬 +x(폭) = (cos yaw, −sin yaw)
+    const wx = Math.cos(yaw), wz = -Math.sin(yaw)
+    const sgn = wx * ax.e[0] + wz * ax.e[1] >= 0 ? 1 : -1                      //  제 면 안에서, 축의 왼쪽(e)에 가까운 쪽으로 기운다
+    g.rotateZ(-sgn * tilt)                                                     //  로컬 z(두께) 둘레 = 제 면 안의 기욺 · 밑동 중심(바닥 높이)이 축
+    g.rotateY(yaw)
+    const back = it.onAxis ? P4G_ALIGN_H * Math.tan(tilt) : 0                  //  축 위 몸: 중심선이 높이 ALIGN_H에서 축을 지나게 밑동을 반대쪽으로 물린다
+    const sAbs = ax.footS + it.s
+    const x = ax.o[0] + ax.d[0] * sAbs + ax.e[0] * it.t - sgn * wx * back, z = ax.o[1] + ax.d[1] * sAbs + ax.e[1] * it.t - sgn * wz * back
+    g.translate(x, P_FLOOR_TOP, z)
+    geos.push(g)
+    meta.push({ ...it, rank, tilt, yaw, x, z, lean: [sgn * wx, sgn * wz] })
+  })
+  return { geos, meta, axis: ax, solidVolume: P4G_W * P4G_T * hAll, holeVolume: holeW * P4G_T * holeH, holeW, holeH: P4G_H - P4G_BORDER }
+}
+export const p4EntryAxis = petalEntryAxis      // ★248 때의 이름(문서·검사가 부른다)

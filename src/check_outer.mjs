@@ -1,12 +1,12 @@
 // check_outer.mjs — ★★★242 바깥 리브 검사(2026.09.25 · ★242-b 고리별 모양) · 실행: node src/check_outer.mjs
-//  잠그는 것: ⓐ 관 인자·재질 = DomeRibs와 같다 ⓑ k=0 모양 = rOf 항등(윤곽·곡선 점) ⓒ 행렬 = 수평 평행 이동 ⓓ 배치 규칙·시드
+//  잠그는 것: ⓐ 관 인자·재질 = DomeRibs와 같다 ⓑ k=0 모양 = rOf 항등(윤곽·곡선 점) ⓒ 행렬 = 수평 평행 이동 ⓓ 배치 규칙·시드(+ ★244 golden 위상)
 //  ⓔ 모양 규칙(식·단조·정규화) ⓕ 초기값 = 현도 그림 실측 ⓖ 돌출: 봉투 표 ↔ 장면 실측 정합 · 모양별 하한 경계 양쪽
 //  ⓗ 쌍 거리 = 조밀 격자 ⓘ 가지치기 = 무차별 대입과 같은 결과 ⓙ 같은 모양·같은 방위 교차 경계 ⓚ 기본값 교차·관통 0 ⓛ 배선
 import { readFileSync } from 'fs'
 import * as THREE from 'three'
 import { rOf, H, R_TOP, SHELL_RIB_R, OUTER_ON, OUTER_PROTRUDE_D, OUTER_D0, OUTER_STEP, OUTER_RINGS, OUTER_PER, OUTER_MODE,
-  OUTER_DECAY, OUTER_FLOOR, OUTER_WMAX, OUTER_WRATE, OUTER_UP0, OUTER_UPSTEP } from './constants.js'
-import { OUTER_TUNE, OUTER_PROTRUDE_ENV, ringShape, ringR, outerRibCurve, outerNorm, outerRibLayout, outerRibMatrix, ribPairDistance, ribDesc,
+  OUTER_DECAY, OUTER_FLOOR, OUTER_WMAX, OUTER_WRATE, OUTER_UP0, OUTER_UPSTEP, OUTER_RINGS_MAX } from './constants.js'
+import { OUTER_TUNE, OUTER_MODES, OUTER_GOLDEN, OUTER_PROTRUDE_ENV, ringShape, ringR, outerRibCurve, outerNorm, outerRibLayout, outerRibMatrix, ribPairDistance, ribDesc,
   outerClash, protrudeMinD, protrudeClearance, mulberry32 } from './outerRibs.js'
 import { makeRibCurve } from './ribGeometry.js'
 
@@ -47,6 +47,11 @@ ok(/new THREE\.MeshStandardMaterial\(\{ \.\.\.RIB_MAT, side: THREE\.DoubleSide \
   ok(A.length === 24 && A.every((r) => r.d === 250 + (r.ring - 1) * 25), 'ⓓ 개수 = 고리 × 고리당 · 고리 k 이동 = D0 + (k−1)·STEP')
   ok(A.every((r, i) => Math.abs(r.phi - (i % 8) * Math.PI / 4) < 1e-12) && S.every((r, i) => Math.abs(r.phi - ((i % 8) + (r.ring % 2 ? 0.5 : 0)) * Math.PI / 4) < 1e-12), 'ⓓ align = 방위 j·360°/PER · stagger = 홀수 고리 반 칸')
   ok(R1.every((r, i) => r.phi === R2[i].phi && r.phi >= 0 && r.phi < 2 * Math.PI) && R1.some((r, i) => r.phi !== R3[i].phi), 'ⓓ random = 시드 결정론')
+  //  ★244 golden: 고리 k의 위상 = frac(k·황금비) 칸. ① 식 그대로 ② 고리 안은 등간격(= 같은 고리끼리 안 뚫는다) ③ 최대 고리 수까지 **어느 두 고리도 위상이 겹치지 않는다**
+  { const G = outerRibLayout({ ...T, MODE: 'golden' }), fr = (k) => (k * OUTER_GOLDEN) % 1
+    ok(Math.abs(OUTER_GOLDEN - 0.6180339887498949) < 1e-15 && OUTER_MODES.includes('golden') && G.every((r, i) => Math.abs(r.phi - ((i % 8) + fr(r.ring)) * Math.PI / 4) < 1e-12), 'ⓓ golden = 방위 (j + frac(k·0.618…))·360°/PER — 고리 안 등간격')
+    let mn = Infinity; for (let a = 1; a <= OUTER_RINGS_MAX; a++) for (let b = a + 1; b <= OUTER_RINGS_MAX; b++) { const d = Math.abs(fr(a) - fr(b)); mn = Math.min(mn, d, 1 - d) }
+    ok(mn > 0.01, `ⓓ golden: 고리 1~${OUTER_RINGS_MAX} 위상 최소 간격 ${mn.toFixed(4)}칸 > 0.01(어느 두 고리도 같은 방위에 서지 않는다 — align 0 · stagger 0과 대조)`) }
   const rnd = mulberry32(1), xs = Array.from({ length: 20000 }, rnd), mean = xs.reduce((a, b) => a + b) / xs.length
   ok(Math.abs(mean - 0.5) < 0.01, `ⓓ 난수 원천 균등(평균 ${mean.toFixed(4)})`) }
 
@@ -100,7 +105,7 @@ ok(/new THREE\.MeshStandardMaterial\(\{ \.\.\.RIB_MAT, side: THREE\.DoubleSide \
     let pairs = 0, minGap = Infinity
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const g = ribPairDistance(all[i], all[j]) - D; if (g < minGap) minGap = g; if (g < -1e-6) pairs++ }
     return { pairs, minGap } }
-  const cfgs = [{ ...OUTER_TUNE, D0: 45, STEP: 13, RINGS: 3, PER: 24, MODE: 'random', SEED: 3 }, { ...OUTER_TUNE, ...ID, D0: 45, STEP: 30, RINGS: 3, PER: 36, MODE: 'align' }, { ...OUTER_TUNE, D0: 41, STEP: 12, RINGS: 3, PER: 36, MODE: 'stagger' }]
+  const cfgs = [{ ...OUTER_TUNE, D0: 45, STEP: 13, RINGS: 3, PER: 24, MODE: 'random', SEED: 3 }, { ...OUTER_TUNE, ...ID, D0: 45, STEP: 30, RINGS: 3, PER: 36, MODE: 'align' }, { ...OUTER_TUNE, D0: 41, STEP: 12, RINGS: 3, PER: 36, MODE: 'stagger' }, { ...OUTER_TUNE, D0: 41, STEP: 14, RINGS: 4, PER: 30, MODE: 'golden' }]
   let agree = true, msg = []
   for (const T of cfgs) { const L = outerRibLayout(T), a = outerClash(L, T), b = brute(L, T)
     const gOk = a.pairs > 0 ? true : Math.abs(a.minGap - b.minGap) < 1e-9 || (!Number.isFinite(a.minGap) && b.minGap >= 0)

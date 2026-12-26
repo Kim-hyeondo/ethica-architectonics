@@ -61,6 +61,7 @@ import { buildTerrace, buildTerraceLink } from './terraceGeometry'   // ★85 �
 import { buildCupBowl, buildCupStraps, buildCupRing } from './drumCupGeometry'   // ★92 드럼 하판(반구 + 기둥) · ★93 고리판
 import { buildLampRoot, buildLampRib } from './lampRootGeometry'
 import { OUTER_ON, OUTER_RINGS_MAX, OUTER_PER_MAX } from './constants'   // ★242 바깥 리브
+import { MOOD_DEV, MOOD_STATE, moodPatch, moodStagePatch, moodRingAttr } from './ribMood.js'   // ★245 리브 분위기 후보(개발 서버 전용 · 기본 화면 불변)
 import { OUTER_TUNE, OUTER_MODES, outerNorm, outerRibLayout, outerRibMatrix, outerClash, outerTuneLine, ringShape, shapeKey, outerRibCurve } from './outerRibs.js'   // ★242 모양·배치 정본
 import { ribClfGLSL } from './lightingModel.js'   // ★238   // ★224 리브 껍질 구멍(등불 = 도관)
 import { buildLampBeam, lampBeamMaterial } from './lampBeam'   // ★225 등불 빛기둥(원뿔대 · 첨탑 셰이더 사본)
@@ -234,6 +235,7 @@ const ribTintOBC = (RIB_TINT_AMT > 0 || RIB_TINT_EMIS > 0) ? (shader) => {
       .replace('#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         totalEmissiveRadiance += uEthTintCol * ethG * uEthTintEms;`))
+  if (MOOD_DEV) moodPatch(shader)   // ★245 분위기 후보 — 프리셋을 켠 동안 전용 프로그램 키로 컴파일될 때만 코드를 넣는다(그 밖에는 셰이더 원문 그대로 · 배포 빌드에는 호출 자체가 없음)
 } : undefined
 // 디딤판·판(부양 요소) / 통로 외피 — Corridor 어휘 공유
 const TREAD_MAT = { color: PAL_PLATE, roughness: 0.8 }
@@ -306,10 +308,11 @@ const noRaycast = () => {}
 function makeOuterRig() {
   const mat = new THREE.MeshStandardMaterial({ ...RIB_MAT, side: THREE.DoubleSide })
   if (ribTintOBC) mat.onBeforeCompile = ribTintOBC
+  mat.userData.ethOuter = true   // ★245 분위기 후보용 표식: 바깥 리브만 '빛 속으로 물러남'을 받는다(재질 인자·패치 함수는 기존 리브와 한 벌 · 표식 자체는 화면 무변)
   const group = new THREE.Group(); group.userData.outerRibs = true
   const geos = new Map(), meshes = []
   const geoFor = (s) => { const key = shapeKey(s); let g = geos.get(key)
-    if (!g) { g = new THREE.TubeGeometry(outerRibCurve(s), RIB_TUB_SEG, SHELL_RIB_R, RIB_RADIAL_SEG, false); geos.set(key, g) }
+    if (!g) { g = new THREE.TubeGeometry(outerRibCurve(s), RIB_TUB_SEG, SHELL_RIB_R, RIB_RADIAL_SEG, false); if (MOOD_DEV) moodRingAttr(g, s); geos.set(key, g) }   // ★246 고리 모양을 정점 속성으로(아래 절반 펴기 후보가 읽는다 · 기본 프로그램은 안 읽는다)
     return g }
   const apply = () => {
     const L = outerRibLayout(OUTER_TUNE), n = outerNorm(OUTER_TUNE), m = new THREE.Matrix4(), used = new Set()
@@ -334,7 +337,7 @@ function makeOuterRig() {
 }
 export function OuterRibs() {
   const rig = useMemo(() => (OUTER_ON ? makeOuterRig() : null), [])
-  useLayoutEffect(() => { if (rig) rig.apply() }, [rig])
+  useLayoutEffect(() => { if (rig) rig.apply(); if (rig && MOOD_DEV) MOOD_STATE.hooks.outerApply = () => rig.apply() }, [rig])   // ★245: 분위기 프리셋이 배치(OUTER_TUNE)를 바꾼 뒤 다시 깐다
   //  개발 튜너(`O` 키 · 개발 서버 전용 — CloisterLight `K`와 같은 어법). 값은 [복사] → constants에 옮긴다.
   useEffect(() => {
     if (!rig || !(import.meta.env && import.meta.env.DEV) || typeof document === 'undefined') return
@@ -1392,17 +1395,18 @@ export function CloisterLamps() {
 //  ⚠구판은 `ringGeometry` **두께 0 한 장**이었다(판떼기). 지금은 두께 1.50 슬래브다.
 //  기하·법선의 정본 = `terraceGeometry.js`, 수치의 정본 = constants ★85 블록. 여기는 마운트만 한다.
 //  ★89(07.30) 계단화 · ★90(07.30) 참 → 갓 리드 연결 계단이 여기 함께 마운트된다.
+const TERR_STAGE = MOOD_DEV ? { onBeforeCompile: moodStagePatch, userData: { ethStage: true } } : {}   // ★245 분위기 후보: 테라스 밝기를 리브와 함께 낮춘다(개발 서버 전용 · uMood 0 = 무변 · 배포 빌드 = 프롭 없음)
 export function Terrace() {
   const geo = useMemo(() => buildTerrace(), [])
   const link = useMemo(() => (TR_LINK_ON ? buildTerraceLink() : null), [])
   return (
     <>
       <mesh geometry={geo} userData={{ walkable: true }}>
-        <meshStandardMaterial color={TERR_COL} roughness={0.85} />
+        <meshStandardMaterial color={TERR_COL} roughness={0.85} {...TERR_STAGE} />
       </mesh>
       {link && (
         <mesh geometry={link} userData={{ walkable: true }}>
-          <meshStandardMaterial color={TERR_COL} roughness={0.85} />
+          <meshStandardMaterial color={TERR_COL} roughness={0.85} {...TERR_STAGE} />
         </mesh>
       )}
     </>

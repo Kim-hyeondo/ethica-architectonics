@@ -23,6 +23,7 @@ import { PoseProbe, CoordHud, BootProbe } from './CoordHud'
 //  ★221-d 뿌리 목 화면 튜너(LampRootTuner)는 ★224(2026.09.20 현도 "철거")로 제거   // ★99 좌표 HUD · ★216 부팅 계측(개발 도구 — DEV_TELEPORT로 일괄 차단)
 import { SurveyRig, SurveyLights, SURVEY_ORDER } from './Survey'   // ★108 조형 검토 모드(⚠조명 아님)
 import { AtmosTuner } from './AtmosTuner.jsx'   // ★243 배경·안개 개발 튜너(`F` — 개발 서버 전용 · 손대기 전엔 장면 무접촉)
+import { RibMood } from './RibMood.jsx'   // ★245 리브 분위기 후보(`N` 키 · 개발 서버 전용 · 기본 화면 불변)
 
 // ============================================================
 //  App.jsx — 조립만 담당 (파일 분할 2026.07.03 · 스케일 리그 철거 2026.07.04 — ③ 고정)
@@ -128,6 +129,7 @@ export default function App() {
               <color attach="background" args={[LGT_BG]} />
               {LGT_FOG_ON && <fog attach="fog" args={[LGT_FOG_COL, LGT_FOG_NEAR * SCALE, LGT_FOG_FAR * SCALE]} />}{/* ★173: MONO 기본 = fog 끔(CLAY) — 재점등·거리 절충은 현도 */}
               <AtmosTuner />{/* ★243 배경·안개 튜너(F) — 위 두 줄(배경·fog)만 그 자리에서 고쳐 보여 준다 · 정본은 constants */}
+              <RibMood />{/* ★245 리브 분위기 후보(N) — 누르기 전에는 장면을 건드리지 않는다 */}
 
               <hemisphereLight args={[LGT_HEMI_SKY, LGT_HEMI_GND, LGT_HEMI_I]} />
               <ambientLight intensity={LGT_AMB_I} />

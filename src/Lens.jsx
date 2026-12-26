@@ -11,6 +11,9 @@ import {
   LENS_MODE, LENS_TRANSMIT, LENS_IOR, LENS_ROUGH_G, LENS_THICK, LENS_OPACITY,
   APEX_LGT_COL, APEX_LGT_I,   // ★172 정점 점광 정본(Dome Apex와 공유 — 계승 동일 기록)
 } from './constants.js'
+import { MOOD_DEV, moodLensPatch } from './ribMood.js'   // ★245 분위기 후보(개발 서버 전용 · 프리셋을 켜기 전에는 셰이더 원문 그대로)
+
+const LENS_MOOD = MOOD_DEV ? { onBeforeCompile: moodLensPatch, userData: { ethLens: true } } : {}
 
 export function ApexLens() {
   const geo = useMemo(() => buildLensGeometry(), [])
@@ -18,7 +21,7 @@ export function ApexLens() {
     <group position={[0, LENS_Y, 0]}>
       {/* 구 Apex의 점광 계승(색·강도 동일) — 위치만 렌즈 높이로. 전역 톤 재조정 = Phase 3 */}
       <pointLight color={APEX_LGT_COL} intensity={APEX_LGT_I} distance={0} decay={0} />
-      <mesh geometry={geo}>
+      <mesh geometry={geo} userData={{ apexLens: true }}>{/* ★245 분위기 후보가 렌즈를 찾는 표식(화면 무변) */}
         {LENS_MODE === 'glass' ? (
           <meshPhysicalMaterial
             color={LENS_COL}
@@ -32,6 +35,7 @@ export function ApexLens() {
             flatShading
             side={THREE.DoubleSide}
             fog={LENS_FOG}
+            {...LENS_MOOD}
           />
         ) : LENS_MODE === 'alpha' ? (
           <meshStandardMaterial
@@ -46,6 +50,7 @@ export function ApexLens() {
             flatShading
             side={THREE.DoubleSide}
             fog={LENS_FOG}
+            {...LENS_MOOD}
           />
         ) : (
           <meshStandardMaterial
@@ -57,6 +62,7 @@ export function ApexLens() {
             flatShading
             side={THREE.DoubleSide}
             fog={LENS_FOG}
+            {...LENS_MOOD}
           />
         )}
       </mesh>
