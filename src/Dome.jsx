@@ -42,8 +42,7 @@ import {
   CLF_PTL_ON, clLampSpecs, LAMP_POOL_MESH_ON, LAMP_ROD_SEG, LAMP_SHADE_T,   // ★226 빛 구획 F — 점광 스위치 · 등불 명세 정본 · ★232 웅덩이 메시 스위치   // ★224 등불 = 도관 · 등불 방 뿌리 목 배율
   RIB_VICE_ON, RIB_NEWEL_R, RIB_POLE_ON, ribCenter, spiralU,  // ★58 중세 나선(vice)
   FR_SILL_MAT, TEMPLE_COLOR,                                  // ★60 문지방(나선↔프리즈 방 매듭)
-  RIB_XFER_ON, RIB_DEST_K, RIB_DEST_PHI, RIB_FREE_MODE, FR_FLOOR_Y,          // ★61 리브 갈아타기
-  STELE7_ON, STELE7_F, STELE7_OFF,
+  RIB_XFER_ON, RIB_DEST_K, RIB_DEST_PHI, RIB_FREE_MODE,          // ★61 리브 갈아타기
   MIR_ON, MIR_PADS,          // ★87 돔 거울 확장 — 지면 폐기·임시 판(★92로 비움 = 보존계)
   CUP_ON,                    // ★92 드럼 하판 = 반구 + 감싸는 기둥 · ★93 고리판
   TR_LINK_ON,   // ★90 참 → 갓 리드 연결 계단
@@ -60,8 +59,10 @@ import { buildKneeBody, buildKneePlinth } from './kneeBodyGeometry'
 import { buildTerrace, buildTerraceLink } from './terraceGeometry'   // ★85 부채꼴 · ★89 계단화 · ★90 리드 연결
 import { buildCupBowl, buildCupStraps, buildCupRing } from './drumCupGeometry'   // ★92 드럼 하판(반구 + 기둥) · ★93 고리판
 import { buildLampRoot, buildLampRib } from './lampRootGeometry'
-import { OUTER_ON, OUTER_RINGS_MAX, OUTER_PER_MAX } from './constants'   // ★242 바깥 리브
-import { MOOD_DEV, MOOD_STATE, moodPatch, moodStagePatch, moodRingAttr } from './ribMood.js'   // ★245 리브 분위기 후보(개발 서버 전용 · 기본 화면 불변)
+import { OUTER_ON, OUTER_RINGS_MAX, OUTER_PER_MAX, OUTER_CULL_ON, OUTER_CULL_CHUNKS, OUTER_DRAW_ORDER } from './constants'   // ★242 바깥 리브 · ★254 시야 컬링
+import { useThree } from '@react-three/fiber'
+import { OuterCuller, tubeChunks } from './outerCull.js'   // ★254 바깥 리브 시야 컬링(화면 불변 — 절두체 밖 묶음만 안 그린다)
+import { MOOD_DEV, MOOD_STATE, moodPatch, moodStagePatch, moodRingAttr, moodCullDisp } from './ribMood.js'   // ★245 리브 분위기 후보(개발 서버 전용 · 기본 화면 불변)
 import { OUTER_TUNE, OUTER_MODES, outerNorm, outerRibLayout, outerRibMatrix, outerClash, outerTuneLine, ringShape, shapeKey, outerRibCurve } from './outerRibs.js'   // ★242 모양·배치 정본
 import { ribClfGLSL } from './lightingModel.js'   // ★238   // ★224 리브 껍질 구멍(등불 = 도관)
 import { buildLampBeam, lampBeamMaterial } from './lampBeam'   // ★225 등불 빛기둥(원뿔대 · 첨탑 셰이더 사본)
@@ -69,7 +70,6 @@ import { buildLampGlow, lampGlowMaterial } from './lampGlow.js'   // ★239-d �
 import { buildJunctionKnot, buildLightShaft, shaftCutSolid, lightShaftSpec, buildShaftGrate, discSolid, buildJunctionPlate, buildPzCheek, buildWideStair, wideStairTreads, apronSteps, buildRoomMouthWall, buildCloisterMouthWall, cloisterTransomSpec, cloisterStartCapSpec, ribArchCutSolid, radialPlate } from './junctionGeometry'   // ★70 매듭 · ★71 빛 기둥 · ★75 넓은 계단
 import { kneeTreads, kneeStairSpec } from './kneeStair'   // ★66 계단 규격·참
 import { buildFlareShell } from './exitFlareGeometry'   // ★80 S자 나팔
-import { PropStele } from './Steles'
 
 //  ★87(2026.07.29): 지면 폐기 — 미러가 켜지면 세계에 '바닥'이 없다(브리프: 바닥이 보이면 '끝'을 연상한다 —
 //   기댈 곳은 이 공간뿐 = 그것이 곧 실체. 1p8 무한 · 1p15 내재성). 코드는 스위치 뒤 보존(봉인 차분·복원).
@@ -304,6 +304,9 @@ export function LampRibs() {
 //  명령형 묶음: 튜너가 고리 수·모양을 바꿔도 React 재렌더 없이 기하만 교체(베이크 대상 아님 — 규율 47의 인스턴스 동일성 요구 밖).
 //  ⚠raycast 비움: 걸어서 닿지 않는 부재다 — 장면 전체를 레이캐스트하는 베이크(Corridor DSK 리본 · BVH 없음)에서 빠지면 기존 결과 비트 동일.
 //  ⚠frustumCulled 끔: 튜너가 인스턴스를 옮기면 경계구가 낡는다(어차피 사방을 두른다).
+//  ★254(2026.12.27) 시야 컬링: 위 '사방을 두른다'가 곧 병이었다 — 고리 메시는 어디에 서 있든 72기 × 8,000장을 전부 그린다(한 프레임 삼각형의 88% · 현도 노트북 실측).
+//   ⇒ 고리 메시(아래 meshes)는 **그대로 두고 숨긴 채**, 같은 정점·색인 버퍼를 나눠 쓰는 묶음 메시(outerCull.OuterCuller)가 절두체에 걸리는 "묶음 × 인스턴스"만 그린다.
+//   끄면(OUTER_CULL_ON=false · 개발 손잡이 `__ethOuterCull(0)`) 고리 메시가 다시 그린다 = 원문 경로 보존 · 켬/끔 화면 0픽셀 차가 검증이다.
 const noRaycast = () => {}
 function makeOuterRig() {
   const mat = new THREE.MeshStandardMaterial({ ...RIB_MAT, side: THREE.DoubleSide })
@@ -311,8 +314,14 @@ function makeOuterRig() {
   mat.userData.ethOuter = true   // ★245 분위기 후보용 표식: 바깥 리브만 '빛 속으로 물러남'을 받는다(재질 인자·패치 함수는 기존 리브와 한 벌 · 표식 자체는 화면 무변)
   const group = new THREE.Group(); group.userData.outerRibs = true
   const geos = new Map(), meshes = []
+  const cull = OUTER_CULL_ON ? new OuterCuller(group, mat, OUTER_PER_MAX, { outerRibs: true }) : null   // ★254
+  let culling = !!cull
+  //  ★254-b 그리는 순서: 다른 불투명 물체 뒤 · 고리 1 → 바깥(constants OUTER_DRAW_ORDER 주석 — 가려진 리브 픽셀을 깊이 검사가 먼저 버리게 한다 · 화면 불변)
+  let ordered = OUTER_DRAW_ORDER > 0
+  const orderOf = (k) => (ordered ? OUTER_DRAW_ORDER + k / 100 : 0)
   const geoFor = (s) => { const key = shapeKey(s); let g = geos.get(key)
-    if (!g) { g = new THREE.TubeGeometry(outerRibCurve(s), RIB_TUB_SEG, SHELL_RIB_R, RIB_RADIAL_SEG, false); if (MOOD_DEV) moodRingAttr(g, s); geos.set(key, g) }   // ★246 고리 모양을 정점 속성으로(아래 절반 펴기 후보가 읽는다 · 기본 프로그램은 안 읽는다)
+    if (!g) { g = new THREE.TubeGeometry(outerRibCurve(s), RIB_TUB_SEG, SHELL_RIB_R, RIB_RADIAL_SEG, false); if (MOOD_DEV) moodRingAttr(g, s); geos.set(key, g)   // ★246 고리 모양을 정점 속성으로(아래 절반 펴기 후보가 읽는다 · 기본 프로그램은 안 읽는다)
+      if (cull) g.userData.cullChunks = tubeChunks(g, RIB_TUB_SEG, RIB_RADIAL_SEG, OUTER_CULL_CHUNKS) }   // ★254 길이 방향 묶음(색인 범위 + 로컬 상자)
     return g }
   const apply = () => {
     const L = outerRibLayout(OUTER_TUNE), n = outerNorm(OUTER_TUNE), m = new THREE.Matrix4(), used = new Set()
@@ -322,21 +331,39 @@ function makeOuterRig() {
       if (!mesh) { mesh = new THREE.InstancedMesh(g, mat, OUTER_PER_MAX); mesh.frustumCulled = false; mesh.raycast = noRaycast
         mesh.userData.outerRibs = true; mesh.userData.ring = k; meshes[k - 1] = mesh; group.add(mesh) }
       else if (mesh.geometry !== g) mesh.geometry = g
-      mesh.count = 0; mesh.visible = true
+      mesh.renderOrder = orderOf(k)
+      mesh.count = 0; mesh.userData.ringOn = true; mesh.visible = !culling      // ★254 ringOn = 이 고리가 켜져 있나(논리) · visible = 고리 메시가 직접 그리나(컬링 중에는 묶음 메시가 대신 그린다)
     }
-    for (let k = n.RINGS; k < meshes.length; k++) meshes[k].visible = false
+    for (let k = n.RINGS; k < meshes.length; k++) { meshes[k].visible = false; meshes[k].userData.ringOn = false }
     for (const r of L) { const mesh = meshes[r.ring - 1]; mesh.setMatrixAt(mesh.count++, outerRibMatrix(r.d, r.phi, m)) }
     for (let k = 1; k <= n.RINGS; k++) meshes[k - 1].instanceMatrix.needsUpdate = true
-    for (const [key, g] of geos) if (!used.has(g)) { g.dispose(); geos.delete(key) }   // 안 쓰는 모양 기하는 버린다(숨은 고리는 다시 켤 때 새로 받는다)
+    if (cull) cull.setRings(meshes.slice(0, n.RINGS).map((x) => ({ ring: x.userData.ring, geo: x.geometry, chunks: x.geometry.userData.cullChunks, mats: x.instanceMatrix.array, n: x.count, order: x.renderOrder })))
+    for (const [key, g] of geos) if (!used.has(g)) { if (cull) cull.dropGeo(g); g.dispose(); geos.delete(key) }   // 안 쓰는 모양 기하는 버린다(숨은 고리는 다시 켤 때 새로 받는다 · 그 묶음 기하도 함께 — 버퍼를 나눠 쓴다)
     return { L, n }
   }
-  const visible = () => meshes.filter((x) => x.visible)
+  //  ★254 렌더 직전마다(OuterRibs가 scene.onBeforeRender에 건다) · 켬/끔(개발 손잡이)
+  const cullUpdate = (camera) => { if (cull && culling) cull.update(camera, MOOD_DEV ? moodCullDisp : null) }
+  const setCull = (v) => { if (!cull) return false; culling = !!v; cull.setEnabled(culling); for (const x of meshes) x.visible = !!x.userData.ringOn && !culling; return culling }
+  const cullStat = () => (cull ? { on: culling, ...cull.stat, total: tris() } : null)
+  const setOrder = (v) => { ordered = !!v && OUTER_DRAW_ORDER > 0; group.traverse((x) => { if (x.isInstancedMesh && x.userData.ring) x.renderOrder = orderOf(x.userData.ring) }); return ordered }   // 개발 손잡이(전후 비교)
+  //  장면의 렌더 직전 훅에 건다(앞서 걸린 것이 있으면 먼저 부른다) → 되돌리는 함수를 돌려준다
+  const hookScene = (sc) => { const prev = sc.onBeforeRender; sc.onBeforeRender = function (r, s, cam, rt) { prev.call(this, r, s, cam, rt); cullUpdate(cam) }; return () => { sc.onBeforeRender = prev } }
+  const visible = () => meshes.filter((x) => x.userData.ringOn)
   const count = () => visible().reduce((a, x) => a + x.count, 0)
   const tris = () => visible().reduce((a, x) => a + x.count * (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3, 0)
-  return { group, apply, count, tris }
+  return { group, apply, count, tris, cullUpdate, setCull, cullStat, hookScene, setOrder }
 }
 export function OuterRibs() {
   const rig = useMemo(() => (OUTER_ON ? makeOuterRig() : null), [])
+  const scene = useThree((st) => st.scene)
+  //  ★254 시야 컬링의 박자: three는 render()에서 카메라 행렬을 확정한 **직후**, 장면을 투영하기 **직전**에 scene.onBeforeRender를 부른다 → 여기서 고르면 그 프레임의 카메라와 정확히 맞는다
+  //   (useFrame에서 고르면 카메라 조작보다 먼저 돌 수 있어 한 프레임 늦는다 = 빠르게 돌 때 화면 가장자리에서 리브가 빠진다).
+  useLayoutEffect(() => {
+    if (!rig || !scene) return
+    const unhook = rig.hookScene(scene)
+    if (import.meta.env && import.meta.env.DEV && typeof window !== 'undefined') { window.__ethOuterCull = (v) => { rig.setCull(v); return rig.cullStat() }; window.__ethOuterCullStat = () => rig.cullStat(); window.__ethOuterOrder = (v) => rig.setOrder(v) }
+    return unhook
+  }, [rig, scene])
   useLayoutEffect(() => { if (rig) rig.apply(); if (rig && MOOD_DEV) MOOD_STATE.hooks.outerApply = () => rig.apply() }, [rig])   // ★245: 분위기 프리셋이 배치(OUTER_TUNE)를 바꾼 뒤 다시 깐다
   //  개발 튜너(`O` 키 · 개발 서버 전용 — CloisterLight `K`와 같은 어법). 값은 [복사] → constants에 옮긴다.
   useEffect(() => {
@@ -654,35 +681,6 @@ export function RibStair() {
           <meshStandardMaterial color={DOME_POLE_COL} roughness={0.85} />
         </mesh>
       )}
-    </group>
-  )
-}
-
-// ── ★61 횡단 + 1p7 비석 — 프리즈 방 바닥, #0 출구 → 목적지(#+2) 발치의 길 위 ──
-//  ⚠자리 미정(현도 07.24): STELE7_F 노브로 세 자리(출발 곁 0 / 한가운데 0.5 / 도착 발치 1)를 로컬 왕복.
-//  비석은 경로 중심선에서 서쪽(−x 안쪽)으로 STELE7_OFF 비켜 서고, 얼굴은 경로를 향한다(걷다 읽는다).
-//  담체 = 기존 PropStele 기계 그대로(P3 비석 11기 확장 때 디자인 재작업 — ★59 유보 묶음 ①).
-export function FriezeCrossing() {
-  const spec = useMemo(() => {
-    if (!RIB_XFER_ON || !STELE7_ON) return null
-    const c0 = ribCenter(FR_FLOOR_Y / H)                          // #0 발치(방 바닥 높이의 리브 축)
-    const cs = Math.cos(RIB_DEST_PHI), sn = Math.sin(RIB_DEST_PHI)
-    const p0 = [c0.x, c0.z], p2 = [c0.x * cs - c0.z * sn, c0.x * sn + c0.z * cs]
-    const dx = p2[0] - p0[0], dz = p2[1] - p0[1], L = Math.hypot(dx, dz)
-    const ch = [dx / L, dz / L]                                   // 횡단 방향
-    let nx = ch[1], nz = -ch[0]                                   // 법선 후보 — 안쪽(서·돔 중심)을 고른다
-    const mx = p0[0] + dx * 0.5, mz = p0[1] + dz * 0.5
-    if (nx * mx + nz * mz > 0) { nx = -nx; nz = -nz }
-    const px = p0[0] + dx * STELE7_F + nx * STELE7_OFF
-    const pz = p0[1] + dz * STELE7_F + nz * STELE7_OFF
-    //  PropStele 얼굴 = 로컬 −x. 로컬 +x가 n̂(비켜선 방향)을 향하게 → 얼굴이 경로 쪽(−n̂).
-    //  rotY(a): +x → (cos a, −sin a) ⇒ a = atan2(−nz, nx)
-    return { px, pz, yRot: Math.atan2(-nz, nx), L }
-  }, [])
-  if (!spec) return null
-  return (
-    <group position={[spec.px, 0, spec.pz]} rotation-y={spec.yRot}>
-      <PropStele id="1p7" x={0} z={0} faceY={FR_FLOOR_Y} near={7} far={42} />
     </group>
   )
 }

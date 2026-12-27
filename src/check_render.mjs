@@ -26,7 +26,7 @@ const ok = (cond, msg) => { n++; if (!cond) { fail++; console.error(`  ✗ [${n}
 //  렌더할 모듈 = 화면을 만드는 것 전부. 새 컴포넌트 파일이 생기면 여기 추가한다.
 const TARGETS = [
   'src/Dome.jsx', 'src/Corridor.jsx', 'src/Room.jsx', 'src/Radial.jsx',
-  'src/RadialEvents.jsx', 'src/Lens.jsx', 'src/Steles.jsx',
+  'src/RadialEvents.jsx', 'src/Lens.jsx',
 ]
 
 const dir = mkdtempSync(join(tmpdir(), 'ethica-render-'))
@@ -98,7 +98,7 @@ import * as M from '${out}'
 //  ★무엇을 '실패'로 볼 것인가 — 여기서 정직해야 한다.
 //   흰 화면의 원인은 **ReferenceError**(선언 안 된 식별자)다. 그건 무조건 실패다.
 //   반면 props 없이 부른 탓에 나는 TypeError는 **검사 장치의 한계**이지 코드 버그가 아니다
-//   (PropStele은 text를 받아 split한다). 둘을 섞으면 이 검사는 늑대소년이 된다.
+//   (예: 본문 text를 받아 split하는 컴포넌트). 둘을 섞으면 이 검사는 늑대소년이 된다.
 const bad = [], noted = []
 //  ★79-8 부재 대장 — 기술자 트리를 훑어 mesh **key**를 모은다.
 //   왜: ★79-7에서 편집 슬라이스가 넘쳐 통로 바깥벽이 통째로 지워졌는데 **어떤 검사도 못 잡았다**
@@ -372,7 +372,7 @@ console.log('\n— G. 래스터라이저 깊이 보간 (★도구 빚 ⑥ 수리
 //  ⚠검사하는 것은 관계·구조다 — 노브의 **값 자체는 자유**다(현도가 조명 세션에서 돌리는 것이 목적).
 {
   const SCENE_FILES = ['src/Room.jsx', 'src/Dome.jsx', 'src/Corridor.jsx', 'src/Radial.jsx',
-    'src/RadialEvents.jsx', 'src/Lens.jsx', 'src/Steles.jsx']   // App은 UI 오버레이 색이 합법 → 지문 검사(P3)로 대신
+    'src/RadialEvents.jsx', 'src/Lens.jsx']   // App은 UI 오버레이 색이 합법 → 지문 검사(P3)로 대신
   //  주석 제거기: /*…*/ 블록(JSX {/*…*/} 포함) + 행 끝 //(URL의 :// 는 보존)
   const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
     .split('\n').map((l) => {
@@ -385,8 +385,8 @@ console.log('\n— G. 래스터라이저 깊이 보간 (★도구 빚 ⑥ 수리
   ok(probeHits.length === 1 && probeHits[0] === '#abc123',
     `P0 스캐너 자체 검증: 합성 소스에서 코드 헥스 1건만 검출(실측 ${probeHits.length}건)`)
   const srcs = SCENE_FILES.map((f) => { try { return readFileSync(f, 'utf8') } catch { return null } })
-  ok(SCENE_FILES.length === 7 && srcs.every((s) => s !== null && s.length > 1000),
-    'P0b 장면 파일 7종 전부 실재·비어있지 않음 (공허 방지)')
+  ok(SCENE_FILES.length === 6 && srcs.every((s) => s !== null && s.length > 1000),
+    'P0b 장면 파일 6종 전부 실재·비어있지 않음 (공허 방지 · ★256: Steles.jsx 철거로 7 → 6)')
   SCENE_FILES.forEach((f, i) => {
     if (srcs[i] === null) { ok(false, `P1 ${f} 읽기 실패`); ok(false, `P2 ${f} 읽기 실패`); return }
     const code = strip(srcs[i])
@@ -491,8 +491,8 @@ console.log('\n— G. 래스터라이저 깊이 보간 (★도구 빚 ⑥ 수리
   ok(SCOPE.every(([, w]) => { const l = achL(achDerive(ACH_WARM[w], 1)); return l > 0.02 && l < 0.98 }),
     'Q3b 클램프 미발동: w=1 전 파생 명도 ∈ (0.02, 0.98) — 간격이 잘려나가지 않는다')
   //  Q4 제외역 보존 — 발광체·광원·암실 팔레트는 파생을 지나지 않는다(소스 형태)
-  ok(/STELE_STONE_COL = '#/.test(cQ),
-    'Q4 제외역: 담체 = 리터럴 그대로(정점 광→★173-b · 등불→★173-c · 방 광원·샤프트→★174-b 무채 삼항으로 각각 이동)')
+  ok(!/STELE_\w+_COL\s*=/.test(cQ),
+    'Q4 제외역: 담체 색 상수는 ★256에 철거(기존 비석·선돌 폐기) — 남아 있지 않다(정점 광→★173-b · 등불→★173-c · 방 광원·샤프트→★174-b 무채 삼항으로 각각 이동)')
   //  Q10 ★174-b 방 광원·샤프트 5노브 — 사진2 백색 광선: ACH_ON 삼항(웜 = ★172 기록 뒤값) + 무채 성질
   const rmLgt = ['RM_LGT_CORE_COL', 'RM_LGT_SPOT_COL', 'RM_LGT_DAIS_COL', 'RM_LGT_WELL_COL', 'RM_SHAFT_COL']
   ok(rmLgt.every((k) => new RegExp(k + String.raw`\s*= ACH_ON \?`).test(cQ))

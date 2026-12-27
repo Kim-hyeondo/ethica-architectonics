@@ -13,7 +13,7 @@ import { SCALE, RIB_XFER_ON, RIB_DEST_PHI, TERRACE_ON, SURVEY_START,
   LGT_DIR_POS, LGT_DIR2_POS, LGT_DIR3_POS, LGT_DIR23_SHADOW, RND_SHDW_MAP23, SHDW_CAST_SCOPE } from './constants'   // ★173 무채 재편 · ★173-c 그림자 리그 · ★175 dir 정본화
 import { FirstPersonControls } from './FirstPersonControls'
 import { WAYPOINTS, WP_GROUPS, SPAWN_ID, DEV_TELEPORT, wpIndexOf } from './waypoints'
-import { Ground, MirrorPads, DrumCup, DomeRibs, LampRibs, OuterRibs, ExplorationRib, HallDoorRibs, RibStair, KneeWalk, RibJunction, Lookout, RevealPassage, CloisterLamps, Terrace, LampRoom, FriezeCrossing } from './Dome'
+import { Ground, MirrorPads, DrumCup, DomeRibs, LampRibs, OuterRibs, ExplorationRib, HallDoorRibs, RibStair, KneeWalk, RibJunction, Lookout, RevealPassage, CloisterLamps, Terrace, LampRoom } from './Dome'
 import { ApexLens } from './Lens'
 import { DefAxiomRoom } from './Room'
 import { Corridor } from './Corridor'
@@ -24,11 +24,14 @@ import { PoseProbe, CoordHud, BootProbe } from './CoordHud'
 import { SurveyRig, SurveyLights, SURVEY_ORDER } from './Survey'   // ★108 조형 검토 모드(⚠조명 아님)
 import { AtmosTuner } from './AtmosTuner.jsx'   // ★243 배경·안개 개발 튜너(`F` — 개발 서버 전용 · 손대기 전엔 장면 무접촉)
 import { RibMood } from './RibMood.jsx'   // ★245 리브 분위기 후보(`N` 키 · 개발 서버 전용 · 기본 화면 불변)
+import { PetalLight } from './PetalLight.jsx'   // ★252 빛 구획 B 후보 — 빛나는 껍질 + 접촉 음영(기본 화면 불변)
+import { installFinish } from './finish.js'   // ★251 마감 — 출력 단 손질(디더링 등 · 설계 무접촉)
+installFinish()   // ⚠첫 렌더(셰이더 컴파일) 전에 — 모듈 평가 시점에 한 번
 
 // ============================================================
 //  App.jsx — 조립만 담당 (파일 분할 2026.07.03 · 스케일 리그 철거 2026.07.04 — ③ 고정)
 //  모듈 지도: constants(상수·공유 함수) · FirstPersonControls(조작) · Dome(리브 세계)
-//            · Room(정의·공리 방) · Corridor(통로) · Steles(비석·선돌 담체)
+//            · Room(정의·공리 방) · Corridor(통로)  (담체 = ★256에 기존 비석·선돌 전부 폐기 — 새 설계 대기)
 //            · GraphScaffold/ethica1(데이터 그래프 — 기존 그대로)
 // ============================================================
 
@@ -165,9 +168,9 @@ export default function App() {
               <Corridor />
               <RadialRooms />
               <RadialEvents />
+              <PetalLight />{/* ★252 빛 구획 B 후보(접촉 음영) — PBL_MODE 'off'가 기본 · 개발 서버 U 키 */}
               <ApexLens />
               <RibStair />
-              <FriezeCrossing />
               {/* ★61 상부 여정 그룹 — 목적지 리브(#+2, +10°)로 통째 회전. 10° = 리브 간격의 정확히
                   2배라 리브 격자가 자기 위로 겹침(회랑↔리브 상대기하 불변 · k 라벨만 +2).
                   RibStair는 자립·판 인스턴스에 같은 회전을 행렬로 편입하므로 이 그룹 밖(§Dome 주석). */}

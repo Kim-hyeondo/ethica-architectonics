@@ -4,14 +4,14 @@
 //  기하 위반을 시각 확인 전에 잡는다. 실행: node src/check_rooms.mjs
 //  판정 근거 = DESIGN.md §5 + BRIEF_radial_room_events.md §8.
 // ════════════════════════════════════════════════════════════════════
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import {
   petalR, P_FLOOR_TOP, P_FLOOR_R, P_DOOR_TOP, P_ROOM,
   RAD_PRX, RAD_PCY, RAD_PRY, COR_Y0, COR_THICK, RAD_DOOR_HW, RAD_TOP, LIFT_Y,
   RAD_DROP, RAD_ST_N, RAD_ST_T, RAD_ST_LAND, RAD_ST_W,
   P2_SHEAR_Z, P2_EDGE_A, P2_EDGE_B, P2_RIM_A, P2_RIM_B,
   P3_GRAZE_GAP, P3_TIP_CLEAR, P3_REACH_MAX,
-  P4_TILT_MAX, P4_PATH_HW, P4_SCALE, P_ST_X, P_ST_NEAR, P_ST_FAR, P_STELE_ON, P_SPAWN_LX,
+  P4_TILT_MAX, P4_PATH_HW, P4_SCALE, P_SPAWN_LX,
   RAD_ANG0, RAD_R,
 } from './constants.js'
 import * as K from './constants.js'   // ★174-c 체제 인지 가드용(SPOT_I 규칙 분기)
@@ -23,7 +23,7 @@ import {
 import { wpById } from './waypoints.js'   // ★2026.07.13: 스폰 정본이 웨이포인트 표로 이동
 import {
   PIT_ON, PIT_SIDES, PIT_PHASE, PIT_R_TOP, PIT_R_BOT, PIT_DEPTH, PIT_WALL_T, PIT_FLOOR_T,
-  PIT_MARK_MODE, PIT_MARK_GAP, DEF_OCT_ON, DEF_OCT_R, DEF_OCT_PHASE,
+  PIT_MARK_MODE, PIT_MARK_GAP, DEF_OCT_R, DEF_OCT_PHASE,
   NICHE_ON, NICHE_FLOOR, NICHE_BACK, NICHE_DEPTH, NICHE_SILL, NICHE_W_F, NICHE_H_F, NICHE_STAIR_DEG, NICHE_RISE, NICHE_STEP_R, NICHE_APP_WIDE,
   SLOT_ON, SLOT_EDGE, SLOT_W, SLOT_BACK_R, ROOM_CX,
   SLOT_STAIR, SLOT_CLEAR, SLOT_SLAB_T, SLOT_STEP_R, SLOT_STAIR_INSET, SLOT_LANDING, SLOT_LANE_GAP, SLOT_SPIRAL_PAD,
@@ -41,7 +41,7 @@ import {
   SUP_COL_GAP, SUP_COL_R, SUP_COL_MIN, SUP_COL_PAD,
   SUP_BEAM_GAP, SUP_BEAM_DEPTH, SUP_BEAM_W, SUP_BEAM_MIN, SUP_BEAM_DMIN, SUP_WALL_CLR, SUP_HEAD_MIN,
   SUP_BEAM_TAPER, SUP_BEAM_CURVE, SUP_BEAM_W_TAPER, SUP_BEAM_NOSE_LIP, SUP_BEAM_ROOT_GROW, SUP_BEAM_FILLET,
-  ROOM_STAIR_WIDTH, ROOM_STAIR_RIN, ROOM_STAIR_TURNS, AX_ON, CL_STEP_GO, CL_STEP_RISE,
+  ROOM_STAIR_WIDTH, ROOM_STAIR_RIN, ROOM_STAIR_TURNS, CL_STEP_GO, CL_STEP_RISE,
   SPIRAL_CORNER_EASE, AX_VAULT_ON, AX_VAULT_LAYOUT, AX_VAULT_ARCH_W, AX_VAULT_ARCH_CLR, AX_VAULT_SPRING,
   AX_VAULT_SHELL, AX_VAULT_JAMB, AX_VAULT_LEN, AX_VAULT_WIN_Y,
   AX_VAULT_NICHE_W, AX_VAULT_NICHE_H, AX_VAULT_NICHE_D, AX_VAULT_NICHE_SILL,
@@ -113,8 +113,6 @@ console.log('── P1 아직 떨어지지 않은 것들(NE, ★㉞ A 확정·B 
   for (let i = 0; i < bumps.length; i++) for (let j = i + 1; j < bumps.length; j++)
     if (Math.hypot(bumps[i].x - bumps[j].x, bumps[i].z - bumps[j].z) < bumps[i].R + bumps[j].R + 0.3) ovl = false
   ok(ovl, 'A: 융기 무겹침(각자 독립 이륙·착지)')
-  const lift = p1HeightAt(P_ST_X, 0)
-  ok(lift > 0.25 && lift < hMain, `A: 비석 리프트 실측 ${lift.toFixed(2)} (주 융기 어깨 — 0.25~H)`)
   ok(p1HeightAt(P_SPAWN_LX, 0) < 0.02, 'A: 스폰 지점 평지(계단 발치 무간섭)')
   //  주 융기 최대 경사(= H·π/2R) — 오르막이되 보행 가능
   const sMain = hMain * Math.PI / (2 * bumps[0].R)
@@ -384,7 +382,6 @@ console.log('── P4 구판 — 무어 군집(SE, ★㉜ · ⏸보존계: ★2
   for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++)
     gapA = Math.min(gapA, Math.hypot(A.meta[i].x - A.meta[j].x, A.meta[i].z - A.meta[j].z))
   ok(gapA >= 2.6, `중심 간 최소 ${gapA.toFixed(1)} ≥ 2.6 (사이 보행)`)
-  ok(A.meta.every(m => Math.hypot(m.x - P_ST_X, m.z) >= 3.0), '비석 여유 ≥ 3.0')
 
 }
 
@@ -502,24 +499,23 @@ console.log('── 진입 계단(★계란화 — 문 3곳 × 4방) ──')
     `스폰(|${P_SPAWN_LX}|)이 허브 계단 발치(${foot.toFixed(2)})보다 ≥1.0 안쪽 — 계단 위 스폰 방지`)
 }
 
-console.log(`── 방사 비석 4기 (${P_STELE_ON ? '점등' : '⛔소등 — 보존계'}) ──`)
+console.log('── ⛔폐기 확인: 비석 · 선돌 · 공리 정거장 (★256 · 2026.12.27 현도 "기존 비석 디자인 전부 폐기" · "둘 다 폐기") ──')
 {
-  //  ★2026.08.05 소등(현도 "4가지 방의 비석 전부 없애줘"). ⚠소등을 '검사 삭제'로 처리하지 않는다 —
-  //   ★83(죽은 검사) 계열을 또 내지 않으려면 ⓐ 소등이 **실제로 배선됐는지**를 재고
-  //   ⓑ 보존계 수치 검사는 계속 돌려 복귀 시점에 즉시 깨지게 둔다.
-  const REV_SRC = readFileSync(new URL('./RadialEvents.jsx', import.meta.url), 'utf8')
-  ok(/P_STELE_ON\s*&&\s*\[\['1p1'/.test(REV_SRC),
-    `마운트가 P_STELE_ON에 배선돼 있다 — 스위치가 실제로 4기를 끈다(현행 ${P_STELE_ON})`)
-  ok(/PropStele/.test(REV_SRC) && /P_ST_X/.test(REV_SRC),
-    '보존계 유지: PropStele 마운트 코드·좌표가 소스에 그대로 남아 있다(한 줄로 복귀)')
-
-  //  ↓ 아래 넷 = 보존계 수치(소등 중에도 돈다). 복귀 노브를 켰을 때 자리가 이미 어긋나 있는 일을 막는다.
-  ok(P_ST_X + 0.8 <= petalR(P_FLOOR_TOP) - 0.05, `비석 x(${P_ST_X}) + 받침 뒷단 ≤ 물리 바닥단 (+x 벽 앞)`)
-  ok(P_ST_NEAR < P_ST_FAR && P_ST_FAR >= 25, `페이드 near(${P_ST_NEAR}) < far(${P_ST_FAR}) — 문에서 어렴풋·다가가면 선명`)
-  const stLift = p1HeightAt(P_ST_X, 0)
-  //  ★㉝ 모드 인지: A = 주 융기 어깨(리프트 ≈0.4) / B = 큰 언덕 너머 벽가(≈0.05 — 언덕을 '넘어야' 비석이 나옴)
-  ok(stLift >= 0 && stLift < 2.0, `NE 비석 리프트 실측 ${stLift.toFixed(2)} ∈ [0, 2) — p1HeightAt 자동 추종`)
-  ok(stLift - 0.08 >= -0.085, 'NE 매몰 0.08 후 base 침하 ≤ 0.085 (원판 밑 살짝까지 허용 — 정착으로 읽힘)')
+  //  소등(보존계)이 아니라 **철거**다 — 옛 담체가 소스로 되살아나면 여기서 붉어진다.
+  //  새 담체는 현도의 레퍼런스에서 새로 출발한다(DESIGN ★255·★256) — 아래 이름들을 되살려 쓰지 않는다.
+  const SRC_DIR = new URL('./', import.meta.url)
+  const files = readdirSync(SRC_DIR).filter((f) => /\.(jsx?|mjs)$/.test(f) && !/^check_|^_probe_/.test(f))
+  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')        // 주석은 역사 기록이라 허용
+  const DEAD = /\b(PropStele|GivenMonolith|DefOctagon|AxiomStations|makeSteleTexture|FriezeCrossing)\b/
+  const hits = files.filter((f) => DEAD.test(strip(readFileSync(new URL(f, SRC_DIR), 'utf8'))))
+  ok(hits.length === 0, `옛 담체 컴포넌트(PropStele · GivenMonolith · DefOctagon · AxiomStations · makeSteleTexture · FriezeCrossing)를 쓰는 소스 0${hits.length ? ' — ⚠' + hits.join(', ') : ''}`)
+  ok(!existsSync(new URL('Steles.jsx', SRC_DIR)), 'src/Steles.jsx 없음(파일째 철거)')
+  const cSrc = strip(readFileSync(new URL('constants.js', SRC_DIR), 'utf8'))
+  const deadK = ['P_STELE_ON', 'P_ST_X', 'P_ST_NEAR', 'P_ST_FAR', 'STELE7_ON', 'STELE7_F', 'STELE7_OFF', 'STELE_INK_TAG', 'STELE_INK_BODY', 'STELE_STONE_COL', 'STELE_CAP_COL', 'STELE_P7_COL',
+    'MONO_W', 'MONO_H', 'MONO_THICK', 'MONO_TAPER', 'DEF_OCT_ON', 'AX_ON', 'AX_F0', 'AX_OFFSET', 'AX_PLAT_R', 'AX_MONO_SCALE'].filter((k) => new RegExp('\\b' + k + '\\b').test(cSrc))
+  ok(deadK.length === 0, `옛 담체 상수 22개 전부 철거${deadK.length ? ' — ⚠남은 것 ' + deadK.join(', ') : ''}`)
+  ok(/\{P4_ON && <PetalFrame k=\{P_ROOM\.p4\}><P4Event \/><\/PetalFrame>\}\s*<\/group>/.test(readFileSync(new URL('RadialEvents.jsx', SRC_DIR), 'utf8')),
+    '꽃잎 방 조립 = 사건 4종뿐(그 뒤에 딸린 담체 마운트 없음)')
 }
 
 console.log('── 검수 스폰(NE) ──')
@@ -540,10 +536,6 @@ console.log('── 검수 스폰(NE) ──')
   //  대신 보정 배선 자체(위 소스 검사)가 보험. 여기선 보정값의 유한·비음수만 확인.
   ok(Number.isFinite(lift) && lift >= 0, `스폰 보정값 유효(${lift.toFixed(3)}) — 모드 ${'A' /* 라벨용 */}·B 공통`)
   ok(Math.abs(P_SPAWN_LX) + 1.0 <= P_FLOOR_R, `스폰 |x|(${Math.abs(P_SPAWN_LX)}) 바닥 원판 안`)
-  const toStele = P_ST_X - P_SPAWN_LX
-  ok(toStele < P_ST_FAR && toStele > P_ST_NEAR,
-    `스폰→+x 벽 기준점 ${toStele.toFixed(1)} ∈ (near ${P_ST_NEAR}, far ${P_ST_FAR})` +
-    (P_STELE_ON ? ' — 글자가 어렴풋이 뜬 채 시작' : ' — ⛔비석 소등 중이라 지금은 담체 없음(보존계 수치)'))
 }
 
 
@@ -554,7 +546,7 @@ console.log('── 검수 스폰(NE) ──')
 // ════════════════════════════════════════════════════════════════════
 console.log('── ★101 정의 각뿔대 — 스펙·파생 ──')
 if (!PIT_ON) {
-  ok(DEF_OCT_ON === true, 'PIT_ON=false 보존계: 선돌 8기가 되살아난다(구세계 복원)')
+  ok(true, 'PIT_ON=false 보존계: 구세계 평바닥·기단 복원(⛔선돌 8기는 ★256 폐기 — 돌아오지 않는다)')
 } else {
   const S = pitSpec()
   const nums = [S.yTop, S.yBot, S.rTop, S.rBot, S.rRim, S.apoTop, S.apoBot, S.sideTop, S.sideBot,
@@ -688,7 +680,6 @@ if (!PIT_ON) {
     ok(/pitRimGeo[\s\S]{0,120}walkable:\s*true/.test(ROOM_SRC), '입술 띠 = walkable:true (판과 이어져 밟힌다)')
     ok(/pitFloorGeo[\s\S]{0,120}walkable:\s*true/.test(ROOM_SRC), '바닥 슬래브 = walkable:true')
     ok(/pitWallGeo[\s\S]{0,160}walkable:\s*false/.test(ROOM_SRC), '빗면 = walkable:false (62°를 밟게 두지 않는다)')
-    ok(DEF_OCT_ON === false, '선돌 8기 소등 — r26은 이제 구멍 위 허공(크기 눈금이 필요하면 DEF_OCT_ON=true 강제)')
     const markR = PIT_MARK_MODE === 'rim' ? S.rRim + PIT_MARK_GAP : DEF_OCT_R
     ok(PIT_MARK_MODE === 'off' || markR > S.rRim,
       `팔각 각인선 처분 '${PIT_MARK_MODE}' — 반경 ${markR.toFixed(2)} > 구멍 ${S.rRim} (허공에 안 뜬다)`)
@@ -1187,7 +1178,6 @@ if (PIT_ON && NICHE_ON) {
 console.log('\n── ★107 공리 나선 — 매스 + 지지 ──')
 {
   const S = spiralSpec()
-  ok(true, `공리 스테이션 AX_ON=${AX_ON} — ${AX_ON ? '켜짐(⚠보 경로 74~85% 지점과 겹친다)' : '소등: 어휘 재검토 중(현도 08.03) · 좌표 보존'}`)
 
   //  ⓐ 현도 잠금 — 평면 궤적 불변
   ok(Math.abs(S.rAt(0) - ROOM_STAIR_ROUT) < 1e-12 && Math.abs(S.rAt(1) - ROOM_STAIR_RIN) < 1e-12,

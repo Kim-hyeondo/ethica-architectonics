@@ -1,12 +1,12 @@
 // Room.jsx — 지상 정의·공리 방(DefAxiomRoom): 돔 껍질·내벽 나선·빛우물 CSG·판테온 빛(v2.2 암실)
-//   + 주어진 것 배치: DefPrecinct(기단·각인) / DefOctagon(정의 8기) / AxiomStations(공리 7기)
+//   + 주어진 것 배치: DefPrecinct(기단·각인). ⛔정의 선돌 8기 · 공리 스테이션 7기는 ★256(2026.12.27 현도)에 폐기·철거
 import { useRef, useMemo, useLayoutEffect, useEffect } from 'react'
 import { useThree, useFrame } from '@react-three/fiber'   // ★174-c4 순서 무관 패치
 import { bootNow, bootPass } from './bootProbe.js'   // ★216-e 부팅 스톱워치(값 무접촉 · DEV_TELEPORT=false면 no-op)
+import { bakeSession } from './bakeMemo.js'   // ★254-② 굽기 영속 메모
 import * as THREE from 'three'
 import { gatCutSpec } from './gatEaveGeometry.js'   // ★214-j 다리 대역 갓 절단 평면(관 위 실제 지붕)
 import { Brush, Evaluator, HOLLOW_SUBTRACTION } from 'three-bvh-csg'
-import { GivenMonolith } from './Steles'
 import { buildDisc } from './discGeometry.js'
 import { shaftNodes, zoneABakeSpec, zoneAShadeAt, zoneAInterior, splitSoupAtBoundary, splitSoupByGradient,
   zoneCBakeSpec, zoneCInterior, zoneCShadeAt, drumHallCarry, zoneDBakeSpec, zoneDShadeAt, brdLightSpec, brdDimAt, brdDimP, brdWestStations, brdWestSkinTris, brdDoorLightTris,
@@ -21,17 +21,17 @@ import {
   ACH_INT_ON, ACH_INT_MUL, ACH_INT_R, ACH_INT_Y0, ACH_INT_Y1, ACH_INT_FEATHER, ACH_INT_SHELL_Q0, ACH_INT_FACE_W,   // ★174 방 암실
   ROOM_CYL_TOP, ROOM_WELL_RT, ROOM_LAND_R, ROOM_DISC_SLOT_START, ROOM_DISC_SLOT_LEN, ROOM_DISC_HOLE,
   ROOM_STAIR_SIDES, ROOM_STAIR_TURNS, ROOM_STAIR_WIDTH, ROOM_STAIR_TREAD, ROOM_STAIR_RISE,
-  ROOM_STAIR_BIAS, ROOM_STAIR_SLAB, ROOM_STAIR_ROUT, ROOM_STAIR_RIN, ROOM_STAIR_PHASE, ROOM_STAIR_TOTAL_ANG,
+  ROOM_STAIR_BIAS, ROOM_STAIR_SLAB, ROOM_STAIR_ROUT, ROOM_STAIR_RIN, ROOM_STAIR_PHASE,
   COR_Y0, COR_THICK, BOX_X0, BOX_X1, BOX_HW, BOX_TOP,
   RAD_ANG0, RAD_T_IN, RAD_T_HW, RAD_TOP, RAD_DOOR_HW,
   DAIS_R, DAIS_STEP_H, DAIS_STEP_IN, DAIS_STEPS, DAIS_H, DAIS_ON, POOL_R, SHAFT_TOP_Y, SHAFT_TOP_R, SPOT_I,
   SHAFT_WAIST_R, SHAFT_POOL_R, SHAFT_HALO_ON, SHAFT_HALO_OP, RM_SPOT_SHADOW, RM_SPOT_SHDW_MAP, RM_SPOT_SHDW_BIAS, RM_SPOT_SHDW_NBIAS, RM_SPOT_SHDW_NEAR,
-  DEF_OCT_R, DEF_OCT_PHASE, AX_F0, AX_F1, AX_OFFSET, AX_PLAT_R, AX_MONO_SCALE,
+  DEF_OCT_R, DEF_OCT_PHASE,
   ROOM_FLOOR_LIFT,
-  PIT_ON, PIT_SIDES, PIT_PHASE, PIT_MARK_MODE, PIT_MARK_GAP, PIT_SHAFT_DROP, DEF_OCT_ON,
+  PIT_ON, PIT_SIDES, PIT_PHASE, PIT_MARK_MODE, PIT_MARK_GAP, PIT_SHAFT_DROP,
   ROOM_DIM, ROOM_SHAFT_ON,
   NICHE_ON, NICHE_FLOOR, SLOT_ON, SLOT_STAIR,
-  AX_ON, SPIRAL_BODY, SPIRAL_SUP,
+  SPIRAL_BODY, SPIRAL_SUP,
   ROOT_CROSS_ON,
   RRIB_ON,
   EAVE_ON,
@@ -65,6 +65,7 @@ import { buildDomeRingParts } from './domeRingGeometry.js'   // ★★★145 돔
 import { SPIRE_ON, SPT_ON, UPF_ON, BRG_ON, LK4_ON, LK3_ON, BRD_ON } from './constants.js'
 import { buildRoomRibs } from './roomRibGeometry'   // ★116 방 돔 살 여덟(순수 기하 — 사본 금지)   // ★114 벽 밑동 팔각 각뿔대(순수 기하 — 사본 금지)
 import { buildRoomShell } from './roomShellGeometry'   // ★★★169 방 껍질 솔리드(순수 기하 — 사본 금지)
+const zoneAShadeLive = zoneAShadeAt, brdDimPLive = brdDimP, sftShadeLive = sftShadeAt   // ★254-② 즉석 계산 원본 — A·C 패스 안에서는 같은 이름의 창구(굽기 표)가 이 이름들을 가린다
 
 // ════════ 지하 정의·공리 방 ════════
 // ═══ ★174 방 암실 — 전역광 차단 셰이더 패치 (사진2 방향 1호기 · 2026.08.24) ═══
@@ -267,6 +268,10 @@ export function DefAxiomRoom({ stairKind }) {
   useFrame(() => {
     if (!BAKE_A_ON || !bakeZ || !darkRef.current) return
     const tB = bootNow()   // ★216-e
+    //  ★254-② 굽기 표(부팅 첫 굽기에만 — 그 뒤 프레임에 새로 올라온 메시는 즉석 계산) — zoneAShadeAt을 **같은 이름의 창구**로 가린다(아래 본문 무변).
+    //   열쇠 = 방 로컬 점·법선의 비트열 → 표에 있으면 그 값, 없으면 원본으로 즉석 계산. 표가 없으면(BMA = null) 원본 그대로.
+    const BMA = bakeSession('BAKE_A')
+    const zoneAShadeAt = BMA ? (p, n, Z) => BMA.pn('a', p, n, 0, () => zoneAShadeLive(p, n, Z)) : zoneAShadeLive
     let n = 0, nSplitTri = 0, msSplit = 0, nGradTri = 0, msGrad = 0
     const tmpCol = new THREE.Color()
     const v = new THREE.Vector3(), nm = new THREE.Vector3(), nMat = new THREE.Matrix3()
@@ -385,6 +390,11 @@ export function DefAxiomRoom({ stairKind }) {
   useFrame(() => {
     if ((!BAKE_C_ON && !BRD_DIM_ON) || !bakeC || !darkRef.current) return
     const tB = bootNow()   // ★216-e
+    //  ★254-② 굽기 표(부팅 첫 굽기에만) — 감광 램프(brdDimP)와 샤프트 음영(sftShadeAt)을 **같은 이름의 창구**로 가린다(아래 본문 무변).
+    //   brdDimP: 바닥값 인자가 없으면 표 'dim', 있으면(스킨 상수) 그 값이 열쇠에 드는 표 'dimS' · sftShadeAt: 자기 디딤 번호가 열쇠에 든다(없음 = −1).
+    const BMC = bakeSession('BAKE_C')
+    const brdDimP = BMC ? (p, n, base) => (base === undefined ? BMC.pn('dim', p, n, 0, () => brdDimPLive(p, n)) : BMC.pn('dimS', p, n, base, () => brdDimPLive(p, n, base))) : brdDimPLive
+    const sftShadeAt = BMC ? (p, n, F, k) => BMC.pn('sft', p, n, k === null || k === undefined ? -1 : k, () => sftShadeLive(p, n, F, k)) : sftShadeLive
     let n = 0
     const tmpCol = new THREE.Color()
     const v = new THREE.Vector3(), nm = new THREE.Vector3(), nMat = new THREE.Matrix3()
@@ -1126,10 +1136,8 @@ export function DefAxiomRoom({ stairKind }) {
           <meshStandardMaterial color={RM_PLATE_COL} roughness={0.8} />
         </instancedMesh>
       </>)}
-      {/* 주어진 것들 — 성역 기단·각인 + 정의 옥타곤 + 공리 스테이션(나선 왼쪽 동행). 형태 = 선돌(잠정) */}
+      {/* 주어진 것들 — 성역 기단·각인 */}
       <DefPrecinct />
-      {DEF_OCT_ON && <DefOctagon />}   {/* ★101: 각뿔대가 서면 r26은 구멍 위 허공 — 정의는 감실로 간다(다음 조각) */}
-      {AX_ON && <AxiomStations />}   {/* ★107: 어휘 재검토 중 소등(현도 08.03). 좌표·형태는 보존 — AX_ON 한 줄로 복귀 */}
       {/* 꼭대기 착지 디스크(고리) — 가운데를 뚫어(천장 개방) 나선이 그 구멍으로 올라오고 빛우물이 위로 트임. 바깥 고리(6~18)는 걷는 발판.
           ★★118(2026.08.05 현도): 두께 0.35 압출 판 → **속 찬 매스 2.177**. 밑면이 오큘러스 림 평면에 앉아
           구판의 "디스크가 림 위 1.827 허공에 뜬" 단차가 소멸한다. 윗면 101.320은 불변(걷는 면·문지방 물림).
@@ -1359,50 +1367,6 @@ function DefPrecinct() {
         <meshStandardMaterial color={RM_MARK_COL} roughness={1} side={THREE.DoubleSide} fog={false} />   {/* v2.2 반전: 암실에선 각인이 밝은 쪽 */}
       </mesh>
       )}
-    </group>
-  )
-}
-
-// ── 정의 옥타곤: 기단 위 정팔각형 선돌 8기 ──
-//  D1 = +22.5°(전방 우측 첫 자리) → D1→D8 시계방향(위에서 — 계단 감김과 같은 손방향). +x는 틈 = 출발 축.
-const DEF_IDS = ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8']
-function DefOctagon() {
-  return (
-    <group>
-      {DEF_IDS.map((id, i) => {
-        const a = DEF_OCT_PHASE + i * (Math.PI / 4)
-        return <GivenMonolith key={id} id={id} baseY={ROOM_FLOOR_Y + DAIS_H}
-          x={DEF_OCT_R * Math.cos(a)} z={DEF_OCT_R * Math.sin(a)} yRot={-a} />
-      })}
-    </group>
-  )
-}
-
-// ── 공리 스테이션: 나선 등반에 동행하는 7기 ──
-//  각 스테이션 = 그 지점 '발높이'에 부양하는 플랫폼 + 미니 선돌(기둥 제거 2026.07.03). 발높이 = CLIMB·f^BIAS(원형 계단 높이식의 역함수).
-//  글자면은 안쪽(등반자) 향함. 확정형 = 원형 나선 기준 — T키 옥타곤 비교 모드에선 미세 어긋남(비교용이라 무시).
-const AX_IDS = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7']
-function AxiomStations() {
-  const CLIMB = COR_Y0 + COR_THICK / 2 - ROOM_FLOOR_Y          // 총 상승 — DefAxiomRoom과 동일 기준(디스크 고리 윗면)
-  return (
-    <group>
-      {AX_IDS.map((id, i) => {
-        const f = AX_F0 + (AX_F1 - AX_F0) * (i / (AX_IDS.length - 1))
-        const ang = ROOM_STAIR_PHASE + f * ROOM_STAIR_TOTAL_ANG
-        const r = ROOM_STAIR_ROUT + (ROOM_STAIR_RIN - ROOM_STAIR_ROUT) * f + AX_OFFSET   // 등반 시야 왼쪽 = 바깥(+radial)
-        const x = r * Math.cos(ang), z = r * Math.sin(ang)
-        const platTop = ROOM_FLOOR_Y + CLIMB * Math.pow(f, ROOM_STAIR_BIAS)              // 그 f의 디딤판 윗면 높이
-        return (
-          <group key={id}>
-            <mesh position={[x, platTop - ROOM_STAIR_SLAB / 2, z]}>
-              <cylinderGeometry args={[AX_PLAT_R, AX_PLAT_R, ROOM_STAIR_SLAB, 24]} />
-              <meshStandardMaterial color={RM_PLATE_COL} roughness={0.8} />
-            </mesh>
-            <GivenMonolith id={id} x={x} z={z} baseY={platTop} yRot={-ang}
-              s={AX_MONO_SCALE} near={4} far={13} />
-          </group>
-        )
-      })}
     </group>
   )
 }

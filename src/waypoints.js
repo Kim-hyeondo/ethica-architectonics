@@ -37,7 +37,7 @@ import { pitSpec, nicheSpec, nicheFloorYAt, slotSpec } from './defPitGeometry.js
 import { p1HeightAt } from './radialEventsGeometry.js'   // 1p1 볼록 바닥 보정(모드·노브 자동 추종)
 import { buildHallStairs, incaStairSpec, incaBladesSpec, descentSpec } from './corridorStairsGeometry.js'   // ★㊳ 계단 끝 4곳 + ★㊷ 날 끝 4곳(못 닿음 판정 지점) — 빌더 파생(자동 추종)
 import { INCA_ON, INCA_GAP, FRIEZE_ROOM_ON, FR_FLOOR_Y, FR_WALL_T, TEMPLE_X0 } from './constants.js'   // ★55 프리즈 방
-import { RIB_XFER_ON, RIB_DEST_PHI, STELE7_F, STAIR_STEPS, spiralU, RIB_FREE_MODE, RIB_OPEN_ON } from './constants.js'
+import { RIB_XFER_ON, RIB_DEST_PHI, CROSS_F, STAIR_STEPS, spiralU, RIB_FREE_MODE, RIB_OPEN_ON } from './constants.js'
 import { ST_ON, RM10_ON, RM10_PHI, RM10_AX_R, RM10_FLOOR_Y, RM10_FLOOR_OPEN_R, RM10_ENTRY_TH, RM10_DOOR_HTH, RM10_TURN, RM10_CCW } from './constants.js'   // ★79 등불 방
 import { RM10_EXIT_RIN, RM10_EXIT_ROUT, RM10_EXIT_TH, RM10_TERR_TH, RM10_EXIT_FLOOR_Y, RM10_STR_END } from './constants.js'   // ★79-5/6 출구 통로
 import { RM10_FLARE_ON, RM10_FLARE_MX, RM10_FLARE_MZ, RM10_FLARE_MY, TERRACE_ON } from './constants.js'   // ★80 S자 나팔
@@ -156,13 +156,13 @@ const X61 = (() => {
   if (!RIB_XFER_ON) return null
   const fr = freeSplitRange(), dc = destCut()
   if (!fr || !dc) return null
-  //  횡단 현: #0 발치 → 목적지 발치(방 바닥 높이의 리브 축). FriezeCrossing과 같은 식.
+  //  횡단 현: #0 발치 → 목적지 발치(방 바닥 높이의 리브 축). (구 FriezeCrossing과 같은 식 — 그 컴포넌트는 ★256에 철거.)
   const c0 = ribCenter(FR_FLOOR_Y / H)
   const p0 = [c0.x, c0.z], p2 = [rX(c0.x, c0.z), rZ(c0.x, c0.z)]
   const dx = p2[0] - p0[0], dz = p2[1] - p0[1]
   let nx = dz, nz = -dx; const nL = Math.hypot(nx, nz); nx /= nL; nz /= nL
   if (nx * (p0[0] + dx / 2) + nz * (p0[1] + dz / 2) > 0) { nx = -nx; nz = -nz }   // 안쪽(서) 법선
-  const crossX = p0[0] + dx * STELE7_F, crossZ = p0[1] + dz * STELE7_F
+  const crossX = p0[0] + dx * CROSS_F, crossZ = p0[1] + dz * CROSS_F
   //  자립 나선 중간 칸(쐐기 상면) — 위치·자세는 RibStair 배치 규약과 동일(축중심 + 회전)
   const stand = (i, wedge) => {
     const f = (i + 0.5) / STAIR_STEPS

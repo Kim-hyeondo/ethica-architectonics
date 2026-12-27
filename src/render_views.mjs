@@ -325,17 +325,6 @@ for (const k of [-2, -1, 0, 1, 2]) {
         g.rotateY(-C.RIB_DEST_PHI)
         addGeo(g, [187, 138, 78])
       }
-      if (C.STELE7_ON) {   // 1p7 비석(슬랩 근사 — ⚠현도 07.24 소등, 자리 재판정 후 복귀)
-        const c0 = C.ribCenter(C.FR_FLOOR_Y / C.H)
-        const [qx, qz] = rot(c0.x, c0.z)
-        const dx = qx - c0.x, dz = qz - c0.z
-        let nx = dz, nz = -dx; const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl
-        if (nx * (c0.x + dx / 2) + nz * (c0.z + dz / 2) > 0) { nx = -nx; nz = -nz }
-        const bx = c0.x + dx * C.STELE7_F + nx * C.STELE7_OFF, bz = c0.z + dz * C.STELE7_F + nz * C.STELE7_OFF
-        const g = new THREE.BoxGeometry(0.5, 5.5, 4.4)
-        g.rotateY(Math.atan2(-nz, nx)); g.translate(bx, C.FR_FLOOR_Y + 3.0, bz)
-        addGeo(g, [106, 97, 82])
-      }
     }
   }
 }

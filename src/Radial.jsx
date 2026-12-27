@@ -709,7 +709,7 @@ export function RadialRooms() {
             </mesh>
           )}
           {/* ★내부 바닥(2026.07.12 계란화): 강하 레벨 원뿔대 판 — 위/아래 반경을 각 높이 셸내면−0.05로 파생(기운 벽 정합, 틈·돌출 동시 소거) */}
-          <mesh position={[0, Y_RFTOP - COR_THICK / 2, 0]} userData={{ walkable: true }}>
+          <mesh position={[0, Y_RFTOP - COR_THICK / 2, 0]} userData={{ walkable: true, pbl: true }}>{/* pbl = ★252 접촉 음영 후보의 수신면(PetalLight가 찾는다 · 기본 화면 불변) */}
             <cylinderGeometry args={[FLOOR_RT, FLOOR_RB, COR_THICK, 48]} />
             <meshStandardMaterial color={MAT_FLOOR} roughness={0.9} side={THREE.DoubleSide} />
           </mesh>

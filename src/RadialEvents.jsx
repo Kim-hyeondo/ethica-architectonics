@@ -1,21 +1,19 @@
 // ════════════════════════════════════════════════════════════════════
-//  RadialEvents.jsx — 1p1~4 방별 사건 + 방사 비석 4기 (2026.07.12)
+//  RadialEvents.jsx — 1p1~4 방별 사건 (2026.07.12 · 방사 비석 4기는 ★256(2026.12.27)에 폐기·철거)
 //  마운트 전용 박층: 실기하는 radialEventsGeometry.js(순수 모듈 — check_rooms 공유).
 //  대응(㉕ 확정): NE=1p1 바닥(미분리 융기 · ★249 후보 일어서는 바닥) · NW=1p2 등 돌린 두 처마(★247 채택 · 구판 전단 천장 = 보존계) · SW=1p3 천장 인발 · SE=1p4 뚫린 틀 셋 · 막힌 판 넷(★248 채택).
-//  방 단위 독립: Pn_ON(constants) = 폐기 스위치. 비석 4기도 P_STELE_ON 한 줄(⛔현행 false = 소등).
+//  방 단위 독립: Pn_ON(constants) = 폐기 스위치.
 //  재질 = 각 사건이 속한 매체의 색 그대로(§10: 색으로 사건을 구분하지 않음 —
 //  Radial.jsx MAT_FLOOR/MAT_SHELL/MAT_WALL과 동일 헥사).
 // ════════════════════════════════════════════════════════════════════
 import { useMemo, useState, useEffect } from 'react'
 import * as THREE from 'three'
 import {
-  RAD_R, RAD_ANG0, P_ROOM, P_FLOOR_TOP,
+  RAD_R, RAD_ANG0, P_ROOM,
   P1_ON, P2_ON, P3_ON, P4_ON, P2_SHEAR_AZ, P3_AZ, P1_MODE, P2_MODE, P4_MODE,
-  P_ST_X, P_ST_NEAR, P_ST_FAR, P_STELE_ON,
   PAL_WALL, PAL_SHELL, PAL_FLOOR,   // ★172 팔레트 정본
 } from './constants.js'
-import { buildP1Swells, buildP1Folds, buildP2Shear, buildP2Backs, buildP3Pulls, buildP4A, buildP4Frames, p1HeightAt } from './radialEventsGeometry.js'
-import { PropStele } from './Steles.jsx'
+import { buildP1Swells, buildP1Folds, buildP2Shear, buildP2Backs, buildP3Pulls, buildP4A, buildP4Frames } from './radialEventsGeometry.js'
 
 const MAT_FLOOR = { color: PAL_FLOOR, roughness: 0.9 }   // = Radial.jsx MAT_FLOOR
 const MAT_SHELL = { color: PAL_SHELL, roughness: 0.9 }   // = Radial.jsx MAT_SHELL
@@ -78,9 +76,9 @@ function P2ShearCeilings() {
 function P2Backs() {
   const { geoA, geoB } = useMemo(() => buildP2Backs(), [])
   return (
-    <group rotation-y={P2_SHEAR_AZ}>
-      <mesh geometry={geoA} userData={{ walkable: false }}><meshStandardMaterial {...MAT_SHELL} /></mesh>
-      <mesh geometry={geoB} userData={{ walkable: false }}><meshStandardMaterial {...MAT_SHELL} /></mesh>
+    <group rotation-y={P2_SHEAR_AZ} userData={{ pblOcc: 'p2backs' }}>{/* ★252 후보: 이 묶음이 서 있을 때만 그 상자가 그늘을 만든다 · pbl = 수신면 */}
+      <mesh geometry={geoA} userData={{ walkable: false, pbl: true }}><meshStandardMaterial {...MAT_SHELL} /></mesh>
+      <mesh geometry={geoB} userData={{ walkable: false, pbl: true }}><meshStandardMaterial {...MAT_SHELL} /></mesh>
     </group>
   )
 }
@@ -153,9 +151,9 @@ function P4Moore() {
 function P4Frames() {
   const { geos } = useMemo(() => buildP4Frames(), [])
   return (
-    <group>
+    <group userData={{ pblOcc: 'p4frames' }}>{/* ★252 후보(P2Backs와 같은 표지) */}
       {geos.map((g, i) => (
-        <mesh key={i} geometry={g} userData={{ walkable: false }}><meshStandardMaterial {...MAT_SHELL} /></mesh>
+        <mesh key={i} geometry={g} userData={{ walkable: false, pbl: true }}><meshStandardMaterial {...MAT_SHELL} /></mesh>
       ))}
     </group>
   )
@@ -166,23 +164,14 @@ function P4Event() {
   return mode === 'frames' ? <P4Frames /> : <P4Moore />
 }
 
-// ── 조립: 사건 4종 + 비석 4기(⛔P_STELE_ON=false로 소등 — 2026.08.05 현도) ──
-//  비석: 전 방 로컬 +x 벽 앞·허브 문(−x) 정면·어휘 4방 동일(PropStele 무수정 재사용 —
-//  글자 페이드는 월드좌표라 회전 그룹 안에서도 정상). NE만 볼록 바닥 위 base 보정(살짝 매몰).
-//  ⚠소등해도 p1Lift 계산은 남긴다 — 복귀 시 P1 노브 변경분을 자동 추종해야 하고, 값 자체는 사건 기하다.
+// ── 조립: 사건 4종 ──
 export function RadialEvents() {
-  const p1Lift = P1_ON ? p1HeightAt(P_ST_X, 0) - 0.08 : 0
   return (
     <group>
       {P1_ON && <PetalFrame k={P_ROOM.p1}><P1Event /></PetalFrame>}
       {P2_ON && <PetalFrame k={P_ROOM.p2}><P2Event /></PetalFrame>}
       {P3_ON && <PetalFrame k={P_ROOM.p3}><P3CeilingPulls /></PetalFrame>}
       {P4_ON && <PetalFrame k={P_ROOM.p4}><P4Event /></PetalFrame>}
-      {P_STELE_ON && [['1p1', P_ROOM.p1, p1Lift], ['1p2', P_ROOM.p2, 0], ['1p3', P_ROOM.p3, 0], ['1p4', P_ROOM.p4, 0]].map(([id, k, lift]) => (
-        <PetalFrame key={id} k={k}>
-          <PropStele id={id} x={P_ST_X} z={0} faceY={P_FLOOR_TOP + lift} near={P_ST_NEAR} far={P_ST_FAR} />
-        </PetalFrame>
-      ))}
     </group>
   )
 }

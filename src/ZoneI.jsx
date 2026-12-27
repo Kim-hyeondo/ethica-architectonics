@@ -8,12 +8,15 @@ import * as THREE from 'three'
 import { useFrame, useThree, invalidate } from '@react-three/fiber'
 import { MeshBVH } from 'three-mesh-bvh'
 import { ZI_PATH_BLUR_R } from './constants.js'   // ★236
+import { FIN_ZI_MIRROR_ON, RIB_DEST_PHI } from './constants.js'   // ★251 관 안면 좌우 대칭(방향광)
 import { ZI_ON, ZI_VOL_ON, ZI_OP, ZI_FADE_POW, ZI_TOPF, ZI_COLOR, ZI_WALL_SELF, ZI_TREAD_LIT, DSK_ON, ZI_VOL_BORE, ZI_VOL_FEATHER, ZI_WALL_UNLIT, ZI_WALL_FACET_ON, ZI_BODY_FLAT_ON, ZI_VOL_PROFILE, ZI_VOL_RIM, ZI_VOL_RIM_F, ZI_VOL_FLOOR, ZI_FAR_ON, ZI_FAR_POW, ZI_FAR_LEN, ZI_FAR_NEAR, ZI_DISC_DY, ZI_VOL_LEN, ZI_FLAT_ALL_ON, ZI_FLAT_ALL_SAMP, ZI_SMOOTH_ON, ZI_SMOOTH_N, ZI_SMOOTH_ITER, ZI_SMOOTH_SCOPE, ZI_SMOOTH_EDGE, ZI_SHAFT_DISCS_ON, ZI_SHAFT_K, ZI_SHAFT_AX0, ZI_SHAFT_AX1, RM_SHAFT_OP, ZI_WELD_COS } from './constants.js'
+import { bakeSession } from './bakeMemo.js'   // ★254-② 굽기 영속 메모(부팅 첫 굽기에서 점 함수의 값을 표에서 읽는다 — 값 비트 동일)
 import { zoneITreadTone, zoneIPathRegion, zoneIPathGLSL, zoneIBlurVals } from './lightingModel.js'   // ★230 걷는 판 정점색 = ZI_WALL_SELF(구 값) · 직사 몫은 aZiPath.z   // ★227 걷는 판 = 경로 톤(하강 영역 밖은 ZI_WALL_SELF 그대로)
 import { ZI_TUNE, zoneIFarLen, zoneIBake, zoneIHemiDirs, zoneIShadeAt, zoneIWallTone, zoneIWallTri, zoneIEmitTri, zoneIVisibleFromInside, zoneIFillFace, zoneIInteriorPoints, zoneIOwns, zoneITubeTris, zoneIDiscTris, zoneIDiscOpacity, ziToLocal, zoneIBoreAxis } from './lightingModel.js'
 import { FRL_TUBE_VERT, FRL_TUBE_FRAG } from './Corridor.jsx'
 import { bootNow, bootPass } from './bootProbe.js'
 import { subdivideLongEdges } from './ziSubdivide.js'   // ★219-w‴ 적록 세분(순수 모듈 — check_lux가 같은 함수를 자기검증한다)
+const ziShadeLive = zoneIShadeAt, ziVisLive = zoneIVisibleFromInside, ziTreadLive = zoneITreadTone   // ★254-② 즉석 계산 원본 — 굽기 패스 안에서는 같은 이름의 창구(굽기 표)가 이 이름들을 가린다
 
 //  리브 정점 속성 게이트 — DSK 패치 뒤에 체인: dskIn ∨ vZi>0.5 면 정점색 곱. DSK가 없는 재질이면 color_fragment를 직접 잡는다.
 const ziPatch = (shader) => {
@@ -26,8 +29,32 @@ const ziPatch = (shader) => {
     : fs.replace('#include <color_fragment>', '#ifdef USE_COLOR\n  if (vZi > 0.5) diffuseColor.rgb *= vColor.rgb;\n#endif')
   //  ★219-i 관 안면 = 무조명 발광면: 장면 조명(outgoingLight)을 버리고 재질색×정점색(diffuseColor)을 그대로 낸다 — 발광체가 헤미·방향광 무늬를 입던 병(실측 constants ZI_WALL_UNLIT 주석).
   //   opaque_fragment 직전(outgoingLight 확정 뒤)에 한 줄. 톤매핑·색공간·fog는 그 뒤 청크가 그대로 받는다. vZi ≤ 0.5(다른 리브·E 그루터기)는 무접촉.
-  shader.fragmentShader = ZI_WALL_UNLIT ? fs2.replace('#include <opaque_fragment>', 'if (vZi > 0.5) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>') : fs2
+  let fs3 = ZI_WALL_UNLIT ? fs2.replace('#include <opaque_fragment>', 'if (vZi > 0.5) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>') : fs2
+  //  ★251 관 안면 좌우 대칭 — 방향광을 리브 대칭면(자오면)에 대해 평균해서 받는다(constants FIN_ZI_MIRROR_ON 주석 · 실측 수치).
+  //   lights_fragment_end 뒤(직접광 적산 끝)에 방향광 몫만 보정한다: Σ 색·½·[sat(n·L′) − sat(n·L)] × 람베르트. 점광·헤미·앰비언트 무접촉. 대상 청크가 없으면 throw.
+  if (FIN_ZI_MIRROR_ON) {
+    if (!fs3.includes('#include <lights_fragment_end>')) throw new Error('★251: lights_fragment_end 청크 없음 — 관 안면 대칭 보정 자리 없음')
+    shader.uniforms.uZiMirrorN = ZI_MIRROR_U; shader.uniforms.uZiMirrorK = ZI_MIRROR_K
+    fs3 = fs3.replace('#include <common>', '#include <common>\nuniform vec3 uZiMirrorN; uniform float uZiMirrorK;')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + ZI_MIRROR_GLSL)
+  }
+  shader.fragmentShader = fs3
 }
+//  ★251 대칭면 법선(월드) = 리브 로컬 z축(ziAxis가 z = 0 평면에 눕는다) → 월드: (−sin φ, 0, cos φ) · φ = RIB_DEST_PHI. 손 숫자 0.
+const ZI_MIRROR_U = { value: new THREE.Vector3(-Math.sin(RIB_DEST_PHI), 0, Math.cos(RIB_DEST_PHI)) }
+const ZI_MIRROR_K = { value: 1 }   // 1 = 대칭(신판) · 0 = 구판. 개발 서버의 H 키가 오간다(전후 비교 — 배포판에는 키가 없고 값은 늘 1)
+const ZI_MIRROR_GLSL = `#if ( NUM_DIR_LIGHTS > 0 )
+  if ( vZi > 0.5 ) {
+    vec3 ziM = normalize( mat3( viewMatrix ) * uZiMirrorN );
+    vec3 ziD = vec3( 0.0 );
+    for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
+      vec3 ziL = directionalLights[ i ].direction;
+      vec3 ziLm = ziL - 2.0 * dot( ziL, ziM ) * ziM;
+      ziD += directionalLights[ i ].color * 0.5 * ( saturate( dot( geometryNormal, ziLm ) ) - saturate( dot( geometryNormal, ziL ) ) );
+    }
+    reflectedLight.directDiffuse += uZiMirrorK * ziD * BRDF_Lambert( material.diffuseColor );
+  }
+#endif`
 const chain = (m, patch, key) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); patch(sh) }; const pk = m.customProgramCacheKey; m.customProgramCacheKey = () => (pk ? pk.call(m) : '') + key }
 
 export function ZoneILight() {
@@ -121,6 +148,13 @@ export function ZoneILight() {
     //   해법 = 항등 색인(index[i] = i)을 미리 달아 두면, 재정렬 뒤에도 `index[3·faceIndex]`가 **원래 정점 번호**라 원 삼각형 = ⌊그 값/3⌋로 복원된다(실측 대조 완료).
     const soup = new THREE.BufferGeometry(); soup.setAttribute('position', new THREE.BufferAttribute(new Float32Array(soupPos), 3))
     { const nv = soupPos.length / 3, id = new Uint32Array(nv); for (let i = 0; i < nv; i++) id[i] = i; soup.setIndex(new THREE.BufferAttribute(id, 1)) }
+    //  ★254-② 굽기 표(부팅 첫 굽기) — 광선을 쏘는 점 함수 셋을 **같은 이름의 창구**로 가린다(이 패스의 호출부는 한 글자도 안 바뀐다 · 동결 구획의 본문 지문 무접촉).
+    //   창구: 열쇠 = (점 · 법선 · 덧붙임 수)의 비트열 → 표에 있으면 그 값, 없으면 원본을 불러 즉석 계산. 표가 없으면(BM = null) 원본 그대로.
+    //   음영은 본 굽기(B)와 평활용 사본(방향 표본만 다르다)의 표를 가른다 · 가시성 { inward, side }는 수 하나(inward·4 + side + 1)로 싣는다.
+    const BM = bakeSession('ZI')
+    const zoneIShadeAt = BM ? (p, n, ray, Bx, emitter = false, fill = false) => BM.pn(Bx === B ? 'shade' : 'shadeS', p, n, (emitter ? 1 : 0) + (fill ? 2 : 0), () => ziShadeLive(p, n, ray, Bx, emitter, fill)) : ziShadeLive
+    const zoneIVisibleFromInside = BM ? (c, n, ray, pts, Z, d, underD) => { const q = BM.pn('vis', c, n, underD === undefined ? -1 : underD, () => { const r = ziVisLive(c, n, ray, pts, Z, d, underD); return (r.inward ? 4 : 0) + (r.side + 1) }); return { inward: q >= 4, side: (q & 3) - 1 } } : ziVisLive
+    const zoneITreadTone = BM ? (p, n, ray, Bx) => BM.pn('tread', p, n, 0, () => ziTreadLive(p, n, ray, Bx)) : ziTreadLive
     const tS = bootNow(); const bvh = new MeshBVH(soup); const tB = bootNow()
     const SIDX = soup.index.array, kindOfHit = (fi) => kinds[(SIDX[fi * 3] / 3) | 0]
     if (typeof window !== 'undefined') window.__ethicaZi = { soup: soup.attributes.position.array, kinds }   // 개발 핸들(★216 __ethicaBoot 어법) — 프로브가 소프를 꺼내 광선 성능을 잰다 · ★219-h 아래서 records·rayFn·B·ipts를 덧단다
@@ -349,6 +383,16 @@ export function ZoneILight() {
     addEventListener('keydown', key)
     return () => { removeEventListener('keydown', key); box.remove() }
   }, [B, boreMat])
+  //  ★251 비교 키 H(개발 서버 전용): 관 안면 좌우 대칭(방향광) 신판 ↔ 구판 — 유니폼 하나만 바꾼다(재컴파일 0). 손잡이 window.__ethFinMirror(0|1).
+  useEffect(() => {
+    if (!(import.meta.env && import.meta.env.DEV) || !FIN_ZI_MIRROR_ON) return
+    const show = () => { let el = document.getElementById('fin-mirror-toast'); if (!el) { el = document.createElement('div'); el.id = 'fin-mirror-toast'; el.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:60;padding:8px 14px;border-radius:8px;background:rgba(24,22,18,.86);color:#f3efe4;font:13px/1.4 system-ui,sans-serif;pointer-events:none;transition:opacity .3s'; document.body.appendChild(el) }
+      el.textContent = 'H · 리브 속 좌우 대칭 — ' + (ZI_MIRROR_K.value > 0.5 ? '신판(★251 · 좌우 같은 톤)' : '구판(방향광 그대로 · 좌우 다른 톤)'); el.style.opacity = '1'; clearTimeout(show.t); show.t = setTimeout(() => { el.style.opacity = '0' }, 2600) }
+    const set = (v) => { ZI_MIRROR_K.value = v ? 1 : 0; invalidate(); show(); return ZI_MIRROR_K.value }
+    const key = (ev) => { if (ev.code === 'KeyH' && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey) set(ZI_MIRROR_K.value < 0.5) }
+    window.__ethFinMirror = set; addEventListener('keydown', key)
+    return () => { removeEventListener('keydown', key); delete window.__ethFinMirror; const el = document.getElementById('fin-mirror-toast'); if (el) el.remove() }
+  }, [])
   //  ★219-x′ 진단 키 B(개발 전용): 볼륨 조각을 하나씩 끈다 — 0 전부 · 1 관 속 원판 소등 · 2 전실 통 소등 · 3 전실 원판 소등 · 4 볼륨 전부 소등. 화면 무늬가 어느 층인지 파일 수정 없이 가른다(★219-w~x 교훈: 층 분리부터).
   const [volDbg, setVolDbg] = useState(0)
   useEffect(() => { const key = (ev) => { if (ev.code === 'KeyB' && !ev.repeat) setVolDbg((v) => (v + 1) % 5) }; addEventListener('keydown', key); return () => removeEventListener('keydown', key) }, [])

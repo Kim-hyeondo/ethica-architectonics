@@ -136,6 +136,15 @@ export const MOOD_VERT_BODY = `
     }
   }
 `
+/** ★254 시야 컬링용 — **지금 유니폼에서** 위 정점 셰이더(MOOD_VERT_BODY)가 정점을 옮기는 범위. ⚠셰이더의 옮김을 고치면 여기도 고친다(outerCull.displacedBox가 이 값으로 상자를 넓힌다 — 좁으면 화면 가장자리에서 리브가 빠진다).
+ *   hi: 높이 y 위는 y + (높이 − y)·s 로(수평 그대로) · lo: 높이 0 아래 — fold면 수평 위치가 새 윤곽으로(중심선 ≤ R_BASE → 겉 ≤ R_BASE + 관 반경) · 깊이 w 아래는 s배로 늘어난다. 옮김이 없으면 null. */
+export function moodCullDisp() {
+  if (!MOOD_DEV || !(MOOD_U.uMood.value > 0)) return null
+  const g = MOOD_U.uMoodGeo.value, l = MOOD_U.uMoodLow.value
+  const hi = g.x > 1 ? { y: g.y, s: g.x } : null, lo = (g.z > 0.5 || g.w > 1) ? { fold: g.z > 0.5, w: l.w, s: Math.max(1, g.w), rMax: R_BASE + SHELL_RIB_R } : null
+  return hi || lo ? { hi, lo, key: [g.x, g.y, g.z, g.w, l.x, l.y, l.z, l.w].join(',') } : null
+}
+
 /** 프래그먼트 선언부 — ribTintOBC가 넣은 `varying vec3 vEthW`·`ethInCloister()` 뒤에 붙는다 */
 export const MOOD_PARS = `
 uniform float uMood; uniform float uMoodOuter; uniform vec3 uMoodBeyond;

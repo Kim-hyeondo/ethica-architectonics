@@ -6,6 +6,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame, invalidate, useThree } from '@react-three/fiber'   // ★188 D구획 베이크(Room.jsx와 같은 어법) · ★214 useThree(장면 광선)
 import { bootNow, bootPass } from './bootProbe.js'   // ★216-e 부팅 스톱워치(값 무접촉 · DEV_TELEPORT=false면 no-op)
+import { bakeSession } from './bakeMemo.js'   // ★254-② 굽기 영속 메모
 import { dskirtSpec, dskirtResolve, dskirtSamples, dskirtERef, dskirtShadeAt, dskirtShadeMix, dskirtInterior, dskirtTris, tessellateTris, friezeRoomBox, friezeRoomIn, dskirtNormalTarget, friezeLightBake, friezeLightVertexOverride, clampTrisToRoomCeil, dskRoofFallback } from './lightingModel.js'   // ★214 갓 치마 커튼 수학 정본(사본 금지)
 import { DSK_ROOF_GRID_ON } from './constants'   // ★217-a
 import { DSK_TESS_EDGE, GAT_FACET_SUB, DSK_CROWN_ON, DSK_ON, DSK_OP, DSK_HALO_OP, DSK_HALO_K, DSK_XF, DSK_TOPF, DSK_FADE_POW, DSK_COLOR, DSK_SHELL_IN, DSK_GLOW_ON, DSK_DIM, DSK_CELLA_IN, DSK_TEMPLE_IN, DSK_ROOF_N, DSK_ROOF_M, DSK_FRAG_E, COR_CX as DSK_AXIS_X, COR_R as DSK_COR_R,
@@ -61,6 +62,7 @@ import {
   ORB_OPEN_X, ORB_RING_R, ORB_RING_T, ASC_TUN_T, ASC_TUN_UNDER,
   BOX_TUBE_ON, BOX_FLOOR_ON, BOX_CAP_ON, BOX_SKIRT_ON,      // ★134 박스 관 소등 보존계
 } from './constants'
+const dskResolveLive = dskirtResolve, dskMixLive = dskirtShadeMix, dskAtLive = dskirtShadeAt   // ★254-② 즉석 계산 원본 — DSK 패스 안에서는 같은 이름의 창구(굽기 표)가 이 이름들을 가린다
 
 // ════════ ★진입 시퀀스(㊴): 수평 다리 → 하강 계단 → 낮은 플랫폼 ════════
 
@@ -1159,6 +1161,12 @@ export function DrumSkirt({ hallRef }) {
     if (!hallBake.length && frames.current < 60) return                    // DrumCup(Dome.jsx)이 아직 안 올라왔으면 기다린다(최대 60프레임)
     done.current = true
     const tB = bootNow()   // ★216-e 스톱워치(값 무접촉) — 대기 프레임은 안 센다(일하는 프레임만)
+    //  ★254-② 굽기 표(부팅 첫 굽기) — 가닥 광선과 정점 음영 둘을 **같은 이름의 창구**로 가린다(아래 본문은 한 글자도 안 바뀐다 · D+F 동결 지문의 본문 조각 무접촉).
+    //   광선: 열쇠 = (원점 · 방향 · near) → 맞은 거리('안 맞음' = −1로 싣는다) · 음영: 열쇠 = (점 · 법선 · 리브 몸통 여부). 표에 없으면 원본으로 즉석 계산. 표가 없으면(BM = null) 원본 그대로.
+    const BM = bakeSession('DSK')
+    const dskirtResolve = BM ? (sp, cast) => dskResolveLive(sp, (o, d, near) => { const q = BM.pn('ray', o, d, near, () => { const r = cast(o, d, near); return r === null ? -1 : r }); return q < 0 ? null : q }) : dskResolveLive
+    const dskirtShadeMix = BM ? (p, n, sm, eR, sp, D, rib) => BM.pn('mix', p, n, rib ? 1 : 0, () => dskMixLive(p, n, sm, eR, sp, D, rib)) : dskMixLive
+    const dskirtShadeAt = BM ? (p, n, sm, eR) => BM.pn('at', p, n, 0, () => dskAtLive(p, n, sm, eR)) : dskAtLive
     //  ⑴ 가림 — 장면 전체(리본 자신·빛 볼륨(ShaderMaterial)·투명 재질 제외)
     const rc = new THREE.Raycaster()
     const targets = []
